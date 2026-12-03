@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { apiEnabled, orderErrorMessage } from '@/lib/api';
+import { orderErrorMessage } from '@/lib/api';
 import { useAdminApi } from '@/lib/admin/use-admin-api';
 import { btnGhost, btnPrimary, Card, fmtDate, PageHeader } from '@/components/admin/ui';
 
@@ -25,17 +25,9 @@ export default function ReviewsPage() {
     call<Review[]>(`/reviews?status=${tab}`).then(setRows).catch((e) => setError(orderErrorMessage(e)));
   }, [call, tab]);
   useEffect(() => {
-    if (apiEnabled) load();
+    load();
   }, [load]);
 
-  if (!apiEnabled) {
-    return (
-      <>
-        <PageHeader title="Reviews" />
-        <p className="rounded-xl bg-white p-5 text-sm text-muted">Reviews need the shop connected to its database. They aren’t available in demo mode.</p>
-      </>
-    );
-  }
 
   const moderate = async (id: string, status: Status) => {
     setError(null);

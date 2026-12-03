@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { apiEnabled, orderErrorMessage } from '@/lib/api';
+import { orderErrorMessage } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { useAdminApi } from '@/lib/admin/use-admin-api';
 import { btnGhost, btnPrimary, Card, fmtDate, inputClass, PageHeader, td, th } from '@/components/admin/ui';
@@ -26,17 +26,9 @@ export default function PromosPage() {
     call<Promo[]>('/discounts').then(setPromos).catch((e) => setError(orderErrorMessage(e)));
   }, [call]);
   useEffect(() => {
-    if (apiEnabled) load();
+    load();
   }, [load]);
 
-  if (!apiEnabled) {
-    return (
-      <>
-        <PageHeader title="Promo codes" />
-        <p className="rounded-xl bg-white p-5 text-sm text-muted">Promo codes need the shop connected to its database. They aren’t available in demo mode.</p>
-      </>
-    );
-  }
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 

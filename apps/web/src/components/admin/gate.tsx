@@ -17,14 +17,14 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
- * With the shop connected, the admin is for signed-in admins only. This hides the screens; the API
- * independently refuses every admin request from anyone who is not an admin, so this is a courtesy, not the lock.
- * Without the API it is the browser-only demo and everyone passes.
+ * The admin is for signed-in admins only. This hides the screens; the API independently refuses every
+ * admin request from anyone who is not an admin, so this is a courtesy, not the lock. There is no demo mode.
  */
 export function AdminGate({ children }: { children: ReactNode }) {
   const { configured, loading, user, profile, signOut } = useAuth();
-  if (!apiEnabled) return <>{children}</>;
-
+  if (!apiEnabled) {
+    return <Notice title="Admin isn’t connected"><p>The storefront has no API address (<code>NEXT_PUBLIC_API_URL</code>), so there is no shop data to show. Set it and redeploy.</p></Notice>;
+  }
   if (!configured) {
     return <Notice title="Admin sign-in isn’t set up"><p>The shop needs its Supabase sign-in settings before the admin can be used.</p></Notice>;
   }

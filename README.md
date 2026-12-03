@@ -97,7 +97,7 @@ Until Google is enabled in Supabase the button shows "Google sign-in isn't switc
 
 Without the two variables the page shows a clear "sign-in isn't switched on yet" notice instead of a form. Customers can see only their own orders (Row Level Security), and an account becomes an admin only when you set `role = 'admin'` on its `profiles` row.
 
-**Admin lock.** When `NEXT_PUBLIC_API_URL` is set, `/admin` shows only to signed-in admins (everyone else sees a sign-in prompt or "no access" and no data is requested). That screen is a courtesy: the real lock is the API, which refuses every `/v1/admin/*` request that is not from an admin. Without `NEXT_PUBLIC_API_URL` the admin is a browser-only demo with fake data.
+**Admin lock.** `/admin` shows only to signed-in admins (everyone else sees a sign-in prompt or "no access" and no data is requested). That screen is a courtesy: the real lock is the API, which refuses every `/v1/admin/*` request that is not from an admin. The admin has no demo data: it always reads and writes the real database through the API, and without `NEXT_PUBLIC_API_URL` it shows "Admin isn't connected".
 
 **Payments.** Set the keys from `.env.example` on the **API** project, and `WEB_URL` to the storefront address.
 
