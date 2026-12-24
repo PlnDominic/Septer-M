@@ -8,7 +8,7 @@ export interface OrderLine {
   unitPrice: number;
 }
 
-/** Client-side order record until the API exists. */
+/** Order shape used by the admin. */
 export interface Order {
   number: string;
   createdAt: string;
@@ -21,25 +21,4 @@ export interface Order {
   lines: OrderLine[];
   subtotal: number;
   total: number;
-}
-
-const KEY = 'sm.lastOrder';
-
-export const newOrderNumber = () => `SM-${Math.floor(Date.now() / 1000).toString(36).toUpperCase()}`;
-
-export function saveLastOrder(order: Order) {
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(order));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-export function loadLastOrder(): Order | null {
-  try {
-    const raw = sessionStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as Order) : null;
-  } catch {
-    return null;
-  }
 }

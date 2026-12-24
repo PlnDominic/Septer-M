@@ -17,7 +17,6 @@ import { getProduct } from '@/lib/products';
 import { api, apiEnabled, ApiError, orderErrorMessage, type PlacedOrder } from '@/lib/api';
 import { checkPostcode, type PostcodeCheck } from '@/lib/postcode';
 import { formatMoney } from '@/lib/money';
-import { newOrderNumber, saveLastOrder, type Order } from '@/lib/order';
 import { useAuth } from '@/components/auth-provider';
 import { useShop } from '@/components/providers';
 import { formatArrival, useNow } from '@/lib/delivery-format';
@@ -220,39 +219,13 @@ export default function CheckoutPage() {
       setSubmitError(`${soldOutRows[0].product.name} is sold out. Please remove it from your bag to continue.`);
       return;
     }
-    if (apiEnabled && promoInput.trim() && !promo) {
+    if (promoInput.trim() && !promo) {
       setPromoMsg({ kind: 'error', text: 'Press Apply to use this code, or clear the box.' });
       document.getElementById('promo')?.focus();
       return;
     }
 
-    if (apiEnabled) {
-      void placeWithApi(result.data);
-      return;
-    }
-
-    const order: Order = {
-      number: newOrderNumber(),
-      createdAt: new Date().toISOString(),
-      region,
-      currency,
-      email: result.data.email,
-      address: result.data.address,
-      payment: result.data.payment,
-      shipping: { id: shipping.id, label: shipping.label, detail: shipping.detail, cost: delivery },
-      lines: rows.map(({ product, qty }) => ({ slug: product.slug, name: product.name, qty, unitPrice: product.price[currency] })),
-      subtotal,
-      total,
-    };
-    setPlacing(true);
-    saveLastOrder(order);
-    try {
-      sessionStorage.removeItem('sm.checkoutDraft');
-    } catch {
-      /* nothing to clear */
-    }
-    clear();
-    router.push('/checkout/confirmation');
+    void placeWithApi(result.data);
   };
 
   /** Sends the order to the shop, then to wherever the shopper pays (hosted card page, or a prompt on their phone). */
