@@ -141,7 +141,7 @@ Two Vercel projects from this one repo, both with **Include source files outside
 
 The API is a separate project because a Next.js project cannot also run the NestJS app. (Serving it from the storefront's own project would be possible with a route-handler bridge; that is not built.) `NEXT_PUBLIC_*` values are baked in at build time, so redeploy the storefront after changing them.
 
-The in-memory rate limiter is per serverless instance, so it is best-effort protection against abuse, not a hard guarantee.
+Rate limiting (order lookup, promo codes, payment retries, newsletter) is shared across all serverless instances when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set on the API project (a free Upstash Redis database is plenty). Without them each instance counts on its own, which is only best-effort. If Upstash is unreachable the API falls back to the in-memory count rather than blocking shoppers.
 
 ## Conventions
 

@@ -22,22 +22,22 @@ export class OrdersController {
   /** Guest or signed-in checkout. Returns what the shopper must do next to pay. */
   @Post('orders')
   @UseGuards(OptionalAuthGuard)
-  create(@Body(new ZodPipe(placeOrderSchema)) body: PlaceOrderData, @Req() req: FastifyRequest, @CurrentUser() user?: AuthUser) {
-    this.limiter.check('order', clientIp(req), 20, 60_000);
+  async create(@Body(new ZodPipe(placeOrderSchema)) body: PlaceOrderData, @Req() req: FastifyRequest, @CurrentUser() user?: AuthUser) {
+    await this.limiter.check('order', clientIp(req), 20, 60_000);
     return this.orders.create(body, user);
   }
 
   /** Checks a promo code against the bag. The server works out the discount. */
   @Post('promo/validate')
   async validatePromo(@Body(new ZodPipe(promoValidateSchema)) body: z.output<typeof promoValidateSchema>, @Req() req: FastifyRequest) {
-    this.limiter.check('promo', clientIp(req), 30, 60_000);
+    await this.limiter.check('promo', clientIp(req), 30, 60_000);
     const { subtotal, promo } = await this.orders.quote({ items: body.items, region: body.region, email: body.email, promoCode: body.code });
     return { subtotal, ...promo };
   }
 
   @Post('orders/track')
-  track(@Body(new ZodPipe(trackOrderSchema)) body: z.output<typeof trackOrderSchema>, @Req() req: FastifyRequest) {
-    this.limiter.check('track', clientIp(req), 10, 60_000);
+  async track(@Body(new ZodPipe(trackOrderSchema)) body: z.output<typeof trackOrderSchema>, @Req() req: FastifyRequest) {
+    await this.limiter.check('track', clientIp(req), 10, 60_000);
     return this.orders.track(body.number, body.email);
   }
 
@@ -48,15 +48,15 @@ export class OrdersController {
 
   /** Try paying again for an unpaid order. */
   @Post('orders/:number/payment')
-  retryPayment(@Param('number') number: string, @Body(new ZodPipe(tokenBody)) body: z.output<typeof tokenBody>, @Req() req: FastifyRequest) {
-    this.limiter.check('pay', clientIp(req), 20, 60_000);
+  async retryPayment(@Param('number') number: string, @Body(new ZodPipe(tokenBody)) body: z.output<typeof tokenBody>, @Req() req: FastifyRequest) {
+    await this.limiter.check('pay', clientIp(req), 20, 60_000);
     return this.orders.startPayment(number, body.token);
   }
 
   /** Some Mobile Money networks send a one-time code that must be entered to approve the payment. */
   @Post('orders/:number/payment/otp')
-  submitOtp(@Param('number') number: string, @Body(new ZodPipe(otpBody)) body: z.output<typeof otpBody>, @Req() req: FastifyRequest) {
-    this.limiter.check('otp', clientIp(req), 10, 60_000);
+  async submitOtp(@Param('number') number: string, @Body(new ZodPipe(otpBody)) body: z.output<typeof otpBody>, @Req() req: FastifyRequest) {
+    await this.limiter.check('otp', clientIp(req), 10, 60_000);
     return this.orders.submitOtp(number, body.token, body.reference, body.otp);
   }
 

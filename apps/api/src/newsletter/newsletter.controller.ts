@@ -24,7 +24,7 @@ export class NewsletterController {
   @Post('subscribe')
   @HttpCode(200)
   async subscribe(@Body(new ZodPipe(subscribeSchema)) body: z.output<typeof subscribeSchema>, @Req() req: FastifyRequest) {
-    this.limiter.check('subscribe', clientIp(req), 5, 60_000);
+    await this.limiter.check('subscribe', clientIp(req), 5, 60_000);
     const res = await this.supabase.admin.rpc('subscribe_email', { p_email: body.email, p_source: body.source ?? 'website' });
     if (res.error) throw toHttpError(res.error);
     const sub = res.data as { code: string; isNew: boolean; token: string };
