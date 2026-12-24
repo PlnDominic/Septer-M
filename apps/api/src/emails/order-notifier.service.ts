@@ -3,7 +3,7 @@ import type { Currency } from '@septer-m/shared';
 import { getEnv } from '../config/env';
 import { SupabaseService } from '../supabase/supabase.service';
 import { EmailService } from './email.service';
-import { orderConfirmation, orderShipped, type EmailOrder } from './templates';
+import { orderConfirmation, orderRefunded, orderShipped, type EmailOrder } from './templates';
 
 interface Row {
   number: string;
@@ -64,6 +64,15 @@ export class OrderNotifier {
       if (o) await this.email.send(o.order.email, orderShipped(o.order, note, o.trackUrl));
     } catch (e) {
       this.log.error(`Shipping email for ${number} failed: ${(e as Error).message}`);
+    }
+  }
+
+  async refunded(number: string): Promise<void> {
+    try {
+      const o = await this.load(number);
+      if (o) await this.email.send(o.order.email, orderRefunded(o.order, o.trackUrl));
+    } catch (e) {
+      this.log.error(`Refund email for ${number} failed: ${(e as Error).message}`);
     }
   }
 }

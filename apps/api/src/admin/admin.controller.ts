@@ -5,6 +5,7 @@ import {
   adminProductSchema,
   ORDER_STATUSES,
   REVIEW_STATUSES,
+  refundOrderSchema,
   reviewStatusSchema,
   setOrderStatusSchema,
   type AdminProductData,
@@ -12,6 +13,7 @@ import {
 import { AdminOnly, CurrentUser } from '../auth/roles';
 import type { AuthUser } from '../auth/auth.guard';
 import { ZodPipe } from '../common/zod.pipe';
+import { RefundsService } from '../payments/refunds.service';
 import { AdminService } from './admin.service';
 
 const ordersQuery = z.object({
@@ -29,7 +31,10 @@ const dashboardQuery = z.object({
 @Controller('admin')
 @AdminOnly()
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly refunds: RefundsService,
+  ) {}
 
   @Get('dashboard')
   dashboard(@Query(new ZodPipe(dashboardQuery)) q: z.output<typeof dashboardQuery>) {
@@ -65,6 +70,16 @@ export class AdminController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.admin.setOrderStatus(number, body.status, body.note, user.id);
+  }
+
+  /** Returns the whole payment through Stripe/Paystack and marks the order refunded (also how a paid order is cancelled). */
+  @Post('orders/:number/refund')
+  refund(
+    @Param('number') number: string,
+    @Body(new ZodPipe(refundOrderSchema)) body: z.output<typeof refundOrderSchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.refunds.refund(number, body, user.id);
   }
 
   /* ---- Promo codes ---- */

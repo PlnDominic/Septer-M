@@ -108,11 +108,13 @@ Without the two variables the page shows a clear "sign-in isn't switched on yet"
 
 The order is only marked Paid by a verified webhook, never by the browser coming back from the payment page. Payments are idempotent (a repeated webhook does nothing), the amount and currency must match the order, and a payment that arrives after an order expired is flagged for review instead of being lost.
 
+**Refunds.** Admin > Orders > an order > Refund returns the full amount through the provider the customer paid with (Stripe for UK, Paystack for Ghana), marks the order Refunded, optionally puts the items (and the promo code use) back, and emails the customer. It is a full refund only; partial refunds are not built. A paid-online order can no longer be cancelled or marked refunded by changing its status, because that would leave the customer's money untouched (the API says "Use Refund"). A double click cannot refund twice: the refund is claimed in the database before the provider is called, and released if the provider refuses. Paystack refunds are processed in the background, so they show as accepted rather than finished; there is no webhook yet to learn that one later failed, so check the Paystack dashboard for those. If you refunded from the provider's own dashboard, tick "already refunded" to record it without moving money.
+
 **Email.** Order confirmation, shipping and welcome-code emails go through [Resend](https://resend.com) (`RESEND_API_KEY`, `EMAIL_FROM` on a domain you verified). With no key the shop works and simply sends nothing. A failing email never blocks an order or payment.
 
 **Promo codes and reviews.** Create and switch off codes in **Admin > Promo codes**; approve reviews in **Admin > Reviews**. The discount is calculated and re-checked inside the same database transaction that reserves stock, so it cannot be edited in the browser or used twice.
 
-**Updating an existing database.** If you ran an older `setup.sql`, apply the newer files in `supabase/migrations/` (the latest is `20261130100000_commerce_extras.sql`) in the SQL Editor instead of starting over.
+**Updating an existing database.** If you ran an older `setup.sql`, apply the newer files in `supabase/migrations/` (the latest is `20261224100000_refunds.sql`) in the SQL Editor instead of starting over.
 
 ## Before launch
 

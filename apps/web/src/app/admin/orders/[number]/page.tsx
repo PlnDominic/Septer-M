@@ -30,10 +30,15 @@ function Address({ order }: { order: AdminOrder }) {
 
 export default function OrderDetail() {
   const { number } = useParams<{ number: string }>();
-  const { orders, setOrderStatus } = useAdmin();
+  const { orders, setOrderStatus, refundOrder } = useAdmin();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [refundNote, setRefundNote] = useState('');
+  const [restock, setRestock] = useState<boolean | null>(null);
+  const [already, setAlready] = useState(false);
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [refundResult, setRefundResult] = useState<{ error: string | null; message?: string } | null>(null);
   const order = orders.find((o) => o.number === number);
 
   if (!order) {
@@ -53,6 +58,23 @@ export default function OrderDetail() {
     setBusy(false);
     setActionError(failed);
     if (!failed) setNote('');
+  };
+  const provider = order.region === 'UK' ? 'Stripe' : 'Paystack';
+  // Goods that have not shipped are still with us, so default to putting them back on the shelf.
+  const restockValue = restock ?? ['paid', 'processing'].includes(order.status);
+  const doRefund = async () => {
+    const what = already
+      ? `Record ${money(order.total)} as already refunded? No money will be moved.`
+      : `Refund ${money(order.total)} to the customer through ${provider}? This cannot be undone.`;
+    if (!confirm(what)) return;
+    setRefundBusy(true);
+    const out = await refundOrder(order.number, { restock: restockValue, note: refundNote.trim() || undefined, alreadyRefunded: already });
+    setRefundBusy(false);
+    setRefundResult(out);
+    if (!out.error) {
+      setRefundNote('');
+      setAlready(false);
+    }
   };
   const p = order.payment;
   const network = p.method === 'momo' ? MOMO_NETWORKS.find((n) => n.id === p.network)?.label : undefined;
@@ -104,7 +126,7 @@ export default function OrderDetail() {
         <div className="space-y-6">
           <Card title="Fulfilment">
             <div className="space-y-3 p-5">
-              {next || CAN_CANCEL.includes(order.status) || CAN_REFUND.includes(order.status) ? (
+              {next || CAN_CANCEL.includes(order.status) ? (
                 <>
                   <label className="block text-xs text-muted" htmlFor="note">
                     Note {order.status === 'processing' && '(e.g. tracking number)'}
@@ -116,9 +138,6 @@ export default function OrderDetail() {
                     {CAN_CANCEL.includes(order.status) && (
                       <button type="button" disabled={busy} className={`${btnGhost} flex-1`} onClick={() => confirm('Cancel this order?') && apply('cancelled')}>Cancel</button>
                     )}
-                    {CAN_REFUND.includes(order.status) && (
-                      <button type="button" disabled={busy} className={`${btnGhost} flex-1`} onClick={() => confirm(`Mark ${money(order.total)} as refunded? This does not move any money yet.`) && apply('refunded')}>Refund</button>
-                    )}
                   </div>
                 </>
               ) : (
@@ -126,6 +145,35 @@ export default function OrderDetail() {
               )}
             </div>
           </Card>
+
+          {CAN_REFUND.includes(order.status) && (
+            <Card title="Refund">
+              <div className="space-y-3 p-5 text-sm">
+                <p className="text-muted">
+                  Returns {money(order.total)} to the customer’s original payment method through {provider}. Full refunds only. This also cancels the order.
+                </p>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={restockValue} onChange={(e) => setRestock(e.target.checked)} className="mt-0.5" />
+                  <span>Put the items back in stock{order.status === 'shipped' || order.status === 'delivered' ? ' (only if the parcel is coming back)' : ''}</span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={already} onChange={(e) => setAlready(e.target.checked)} className="mt-0.5" />
+                  <span>I already refunded this outside the system (e.g. in the {provider} dashboard). Only record it.</span>
+                </label>
+                <div>
+                  <label className="block text-xs text-muted" htmlFor="refund-note">Reason (optional, kept in the timeline)</label>
+                  <input id="refund-note" value={refundNote} onChange={(e) => setRefundNote(e.target.value)} maxLength={300} className={`${inputClass} mt-1`} />
+                </div>
+                {refundResult?.error && <p role="alert" className="text-red-700">{refundResult.error}</p>}
+                <button type="button" disabled={refundBusy} className={`${btnGhost} w-full`} onClick={doRefund}>
+                  {refundBusy ? 'Refunding…' : already ? 'Record refund' : `Refund ${money(order.total)}`}
+                </button>
+              </div>
+            </Card>
+          )}
+          {refundResult && !refundResult.error && (
+            <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">{refundResult.message}</p>
+          )}
 
           <Card title="Customer">
             <div className="space-y-1 p-5 text-sm">

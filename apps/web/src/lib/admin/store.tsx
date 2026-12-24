@@ -22,9 +22,20 @@ interface AdminState extends AdminData {
   loadError: string | null;
   reload: () => void;
   setOrderStatus: (number: string, status: OrderStatus, note?: string) => Promise<string | null>;
+  /** Returns the customer's money through Stripe/Paystack and marks the order refunded. */
+  refundOrder: (number: string, opts: RefundOptions) => Promise<RefundOutcome>;
   saveProduct: (product: AdminProduct, originalSlug?: string) => Promise<string | null>;
   deleteProduct: (slug: string) => Promise<string | null>;
 }
+
+export interface RefundOptions {
+  restock: boolean;
+  note?: string;
+  /** The money was already returned elsewhere: only record it. */
+  alreadyRefunded?: boolean;
+}
+/** `error` is set when it failed; otherwise `message` says what happened. */
+export type RefundOutcome = { error: string } | { error: null; message: string };
 
 const AdminContext = createContext<AdminState | null>(null);
 
@@ -38,7 +49,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
 
-  // Load products and the most recent orders from the shop. and the most recent orders from the shop.
+  // Load products and the most recent orders from the shop.
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -81,6 +92,34 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     [token],
   );
 
+  const refundOrder = useCallback(
+    async (number: string, opts: RefundOptions): Promise<RefundOutcome> => {
+      try {
+        const res = await api<{ provider: string; refundStatus: 'pending' | 'succeeded' }>(`/admin/orders/${encodeURIComponent(number)}/refund`, {
+          body: { restock: opts.restock, note: opts.note || undefined, alreadyRefunded: opts.alreadyRefunded || undefined },
+          token,
+        });
+        const [fresh, products] = await Promise.all([
+          api<AdminOrder>(`/admin/orders/${encodeURIComponent(number)}`, { token }),
+          opts.restock ? api<AdminProduct[]>('/admin/products', { token }) : null,
+        ]);
+        setData((d) => ({ products: products ?? d.products, orders: d.orders.map((o) => (o.number === number ? fresh : o)) }));
+        const who = res.provider === 'stripe' ? 'Stripe' : res.provider === 'paystack' ? 'Paystack' : null;
+        return {
+          error: null,
+          message: !who
+            ? 'Recorded as refunded. The customer has been emailed.'
+            : res.refundStatus === 'pending'
+              ? `${who} accepted the refund. The money can take a few days to reach the customer, who has been emailed.`
+              : `Refunded through ${who}. The customer has been emailed.`,
+        };
+      } catch (e) {
+        return { error: orderErrorMessage(e) };
+      }
+    },
+    [token],
+  );
+
   const saveProduct = useCallback(
     async (product: AdminProduct, originalSlug?: string): Promise<string | null> => {
       try {
@@ -114,8 +153,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ...data, ready, loadError, reload, setOrderStatus, saveProduct, deleteProduct }),
-    [data, ready, loadError, reload, setOrderStatus, saveProduct, deleteProduct],
+    () => ({ ...data, ready, loadError, reload, setOrderStatus, refundOrder, saveProduct, deleteProduct }),
+    [data, ready, loadError, reload, setOrderStatus, refundOrder, saveProduct, deleteProduct],
   );
   return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '../common/http.service';
 import { getEnv } from '../config/env';
-import { PaymentInitError, type PayableOrder } from './payments.types';
+import { PaymentInitError, RefundError, type PayableOrder, type ProviderRefund } from './payments.types';
 
 /** Hosted Stripe Checkout (cards, plus Apple Pay and Google Pay when enabled in the Stripe dashboard). */
 @Injectable()
@@ -46,5 +46,33 @@ export class StripeService {
     const json = (await res.json()) as { id?: string; url?: string };
     if (!json.id || !json.url) throw new PaymentInitError('stripe');
     return { id: json.id, url: json.url };
+  }
+
+  /** Refunds the whole payment behind a Checkout Session (we store the session id, Stripe refunds against its payment intent). */
+  async refund(sessionId: string, orderNumber: string, refundId: string): Promise<ProviderRefund> {
+    const key = getEnv().STRIPE_SECRET_KEY;
+    if (!key) throw new RefundError('stripe', 'Stripe is not configured on the server.');
+    const auth = { Authorization: `Bearer ${key}` };
+
+    const sessionRes = await this.http.fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, { headers: auth });
+    const session = (await sessionRes.json().catch(() => ({}))) as { payment_intent?: string | null; error?: { message?: string } };
+    if (!sessionRes.ok || !session.payment_intent) {
+      this.log.error(`Could not find the payment for session ${sessionId} (HTTP ${sessionRes.status})`);
+      throw new RefundError('stripe', session.error?.message ?? 'Stripe could not find the payment for this order.', sessionRes.status);
+    }
+
+    const form = new URLSearchParams({ payment_intent: session.payment_intent, reason: 'requested_by_customer', 'metadata[order_number]': orderNumber });
+    const res = await this.http.fetch('https://api.stripe.com/v1/refunds', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': `septer-refund-${refundId}` },
+      body: form.toString(),
+    });
+    const json = (await res.json().catch(() => ({}))) as { id?: string; status?: string; error?: { message?: string } };
+    if (!res.ok || !json.id) {
+      this.log.error(`Refund for ${orderNumber} refused (HTTP ${res.status}): ${json.error?.message ?? 'no message'}`);
+      throw new RefundError('stripe', json.error?.message ?? 'Stripe refused the refund.', res.status);
+    }
+    if (json.status === 'failed' || json.status === 'canceled') throw new RefundError('stripe', `Stripe could not complete the refund (${json.status}).`);
+    return { ref: json.id, status: json.status === 'succeeded' ? 'succeeded' : 'pending' };
   }
 }

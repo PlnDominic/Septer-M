@@ -570,6 +570,145 @@ describe('Commerce API (HTTP)', () => {
     });
   });
 
+  /* ------------------------------------------------------------------ refunds */
+  describe('admin: refunds', () => {
+    const begun = (over: Record<string, unknown> = {}) => ({ data: { refundId: 'r1', provider: 'stripe', providerRef: 'cs_test_1', amount: 3195, currency: 'GBP', ...over } });
+    const done = { data: { number: 'SM-1001', status: 'refunded', refundStatus: 'succeeded' } };
+    const stripeOk: Handler = (c) => {
+      if (c.url.includes('/checkout/sessions/')) return { body: { id: 'cs_test_1', payment_intent: 'pi_1' } };
+      if (c.url.endsWith('/v1/refunds')) return { body: { id: 're_1', status: 'succeeded' } };
+      return { body: { id: 'em_1' } };
+    };
+    const refund = (body: unknown = {}, number = 'SM-1001') => call('POST', `/v1/admin/orders/${number}/refund`, { token: 'admin-token', body });
+    const rpcNames = () => calls.rpc.map(([n]) => n);
+
+    it('is for admins only and checks the request body', async () => {
+      await boot({ role: 'customer', rpc: { begin_refund: begun() } });
+      expect((await call('POST', '/v1/admin/orders/SM-1001/refund', { body: {} })).statusCode).toBe(401);
+      expect((await call('POST', '/v1/admin/orders/SM-1001/refund', { token: 'cust-token', body: {} })).statusCode).toBe(403);
+      expect(calls.rpc).toHaveLength(0);
+      await app.close();
+
+      await boot({ role: 'admin', rpc: { begin_refund: begun() } });
+      expect((await refund({ restock: 'yes' })).statusCode).toBe(400);
+      expect((await refund({ note: 'x'.repeat(301) })).statusCode).toBe(400);
+      expect(calls.rpc).toHaveLength(0);
+    });
+
+    it('Stripe: refunds the payment intent behind the Checkout Session, records it, and emails the customer', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun(), complete_refund: done }, tables: { orders: { data: emailRow } } }, stripeOk);
+      const res = await refund({ note: 'Changed their mind' });
+      await flush();
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toEqual({ number: 'SM-1001', status: 'refunded', provider: 'stripe', refundStatus: 'succeeded' });
+
+      expect(calls.rpc[0]).toEqual(['begin_refund', { p_order_number: 'SM-1001', p_manual: false, p_restock: true, p_note: 'Changed their mind', p_actor: 'admin-1' }]);
+      const [lookup, create] = http.to('api.stripe.com');
+      expect(lookup.url).toBe('https://api.stripe.com/v1/checkout/sessions/cs_test_1');
+      expect(create.body).toMatchObject({ payment_intent: 'pi_1', 'metadata[order_number]': 'SM-1001' });
+      expect(create.headers['Idempotency-Key']).toBe('septer-refund-r1');
+      expect(create.headers.Authorization).toBe(`Bearer ${KEYS.STRIPE_SECRET_KEY}`);
+      expect(create.body.amount).toBeUndefined(); // always the full amount
+      expect(calls.rpc[1]).toEqual(['complete_refund', { p_refund_id: 'r1', p_provider_ref: 're_1', p_status: 'succeeded', p_raw: { provider: 'stripe' } }]);
+
+      const [mail] = http.to('api.resend.com');
+      expect(mail.body).toMatchObject({ to: ['ada@example.com'], subject: 'Refund for order SM-1001' });
+      expect(String(mail.body.html)).toContain('£31.95');
+    });
+
+    it('Paystack: refunds the transaction; an accepted refund is recorded as pending', async () => {
+      await boot(
+        { role: 'admin', rpc: { begin_refund: begun({ provider: 'paystack', providerRef: '9001', currency: 'GHS' }), complete_refund: { data: { number: 'SM-1001', status: 'refunded' } } }, tables: { orders: { data: emailRow } } },
+        (c) => (c.url.endsWith('/refund') ? { body: { status: true, data: { id: 77, status: 'pending' } } } : { body: { id: 'em_1' } }),
+      );
+      const res = await refund({ restock: false });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ provider: 'paystack', refundStatus: 'pending' });
+      const [pay] = http.to('api.paystack.co');
+      expect(pay.body).toEqual({ transaction: '9001', merchant_note: 'Order SM-1001' });
+      expect(pay.headers.Authorization).toBe(`Bearer ${KEYS.PAYSTACK_SECRET_KEY}`);
+      expect(calls.rpc[0][1]).toMatchObject({ p_restock: false });
+      expect(calls.rpc[1]).toEqual(['complete_refund', { p_refund_id: 'r1', p_provider_ref: '77', p_status: 'pending', p_raw: { provider: 'paystack' } }]);
+    });
+
+    it('when the provider refuses, nothing changes: the claim is released and the reason is shown', async () => {
+      await boot(
+        { role: 'admin', rpc: { begin_refund: begun(), fail_refund: { data: null } } },
+        (c) => (c.url.endsWith('/v1/refunds') ? { status: 400, body: { error: { message: 'Charge ch_1 has already been refunded.' } } } : stripeOk(c)),
+      );
+      const res = await refund();
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toMatchObject({ code: 'REFUND_FAILED' });
+      expect(res.json().message).toContain('Charge ch_1 has already been refunded.');
+      expect(rpcNames()).toEqual(['begin_refund', 'fail_refund']);
+      expect(calls.rpc[1][1]).toMatchObject({ p_refund_id: 'r1' });
+      expect(http.to('api.resend.com')).toHaveLength(0);
+    });
+
+    it('a provider that cannot be reached also releases the claim', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun({ provider: 'paystack', providerRef: '9001' }) } }, () => {
+        throw new Error('socket hang up');
+      });
+      const res = await refund();
+      expect(res.statusCode).toBe(502);
+      expect(rpcNames()).toEqual(['begin_refund', 'fail_refund']);
+    });
+
+    it('a failed refund status from the provider is treated as a refusal', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun() } }, (c) => (c.url.endsWith('/v1/refunds') ? { body: { id: 're_1', status: 'failed' } } : stripeOk(c)));
+      expect((await refund()).statusCode).toBe(502);
+      expect(rpcNames()).toEqual(['begin_refund', 'fail_refund']);
+    });
+
+    it('“already refunded” records it without calling the provider, but still tells the customer', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun({ provider: 'manual', providerRef: null }), complete_refund: done }, tables: { orders: { data: emailRow } } });
+      const res = await refund({ alreadyRefunded: true });
+      await flush();
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ provider: 'manual' });
+      expect(calls.rpc[0][1]).toMatchObject({ p_manual: true });
+      expect(http.to('api.stripe.com')).toHaveLength(0);
+      expect(http.to('api.paystack.co')).toHaveLength(0);
+      expect(calls.rpc[1][1]).toMatchObject({ p_provider_ref: 'manual-r1', p_status: 'succeeded' });
+    });
+
+    it('if the refund went through but could not be saved, it says so and keeps the claim (no second refund)', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun(), complete_refund: { error: { message: 'connection lost' } } } }, stripeOk);
+      const res = await refund();
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toMatchObject({ code: 'REFUND_NOT_RECORDED' });
+      expect(rpcNames()).toEqual(['begin_refund', 'complete_refund']);
+    });
+
+    it('a repeat of an already-completed refund sends no second email', async () => {
+      await boot({ role: 'admin', rpc: { begin_refund: begun(), complete_refund: { data: { duplicate: true, status: 'succeeded' } } }, tables: { orders: { data: emailRow } } }, stripeOk);
+      await refund();
+      await flush();
+      expect(http.to('api.resend.com')).toHaveLength(0);
+    });
+
+    it('turns database refusals into clear errors', async () => {
+      for (const [message, status, code] of [
+        ['REFUND_IN_PROGRESS', 409, 'REFUND_IN_PROGRESS'],
+        ['NO_PAYMENT_TO_REFUND', 409, 'NO_PAYMENT_TO_REFUND'],
+        ['INVALID_TRANSITION', 409, 'INVALID_TRANSITION'],
+        ['ORDER_NOT_FOUND', 404, 'ORDER_NOT_FOUND'],
+      ] as const) {
+        await boot({ role: 'admin', rpc: { begin_refund: { error: { message, details: 'SM-1001' } } } });
+        const res = await refund();
+        expect([res.statusCode, res.json().code]).toEqual([status, code]);
+        expect(http.calls).toHaveLength(0);
+        await app.close();
+      }
+    });
+
+    it('the status endpoint points paid-online orders to Refund instead of cancelling them', async () => {
+      await boot({ role: 'admin', rpc: { set_order_status: { error: { message: 'USE_REFUND', details: 'SM-1001' } } } });
+      const res = await call('POST', '/v1/admin/orders/SM-1001/status', { token: 'admin-token', body: { status: 'cancelled' } });
+      expect([res.statusCode, res.json().code]).toEqual([409, 'USE_REFUND']);
+    });
+  });
+
   it('browser preflight allows the verbs the admin uses (PUT, DELETE) with an auth header', async () => {
     await boot();
     for (const method of ['PUT', 'DELETE', 'POST']) {

@@ -28,3 +28,20 @@ export class PaymentInitError extends Error {
     super(`${provider} could not start the payment${status ? ` (HTTP ${status})` : ''}`);
   }
 }
+
+/** What a provider said when asked to return a payment. `pending` means accepted, but the money is still on its way. */
+export interface ProviderRefund {
+  ref: string;
+  status: 'succeeded' | 'pending';
+}
+
+/** A provider refused or could not run a refund. The message is safe to show to an admin. */
+export class RefundError extends Error {
+  constructor(
+    readonly provider: 'stripe' | 'paystack',
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message.slice(0, 200));
+  }
+}

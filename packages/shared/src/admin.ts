@@ -19,6 +19,16 @@ export const setOrderStatusSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+/** Full refund of a paid order. Partial refunds are not supported. */
+export const refundOrderSchema = z.object({
+  /** Put the items (and the promo code use) back. Leave off when the goods are not coming back. */
+  restock: z.boolean().default(true),
+  note: z.string().trim().max(300).optional(),
+  /** The money was already returned outside the system (e.g. from the provider's dashboard): only record it. */
+  alreadyRefunded: z.boolean().default(false),
+});
+export type RefundOrderInput = z.output<typeof refundOrderSchema>;
+
 export const CATEGORY_SLUGS = ['cleanser', 'serum', 'moisturiser', 'sunscreen', 'mask'] as const;
 
 const money = z.number().int().positive('Enter a price above zero');

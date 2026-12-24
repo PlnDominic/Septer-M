@@ -92,6 +92,18 @@ export function orderShipped(o: EmailOrder, note: string | undefined, trackUrl: 
   return { subject: `Order ${o.number} has shipped`, html, text };
 }
 
+export function orderRefunded(o: EmailOrder, trackUrl: string): Rendered {
+  const amount = money(o.total, o.currency);
+  const html = shell(
+    `Your refund is on its way`,
+    `<p style="margin:0 0 16px">We've refunded <strong>${esc(amount)}</strong> for order <strong>${esc(o.number)}</strong> to your original payment method.</p>
+<p style="margin:0 0 16px">It can take 5 to 10 working days to appear, depending on your bank or Mobile Money provider.</p>${button(trackUrl, 'View your order')}`,
+    'Questions? Reply to this email.',
+  );
+  const text = [`Your refund is on its way.`, ``, `We've refunded ${amount} for order ${o.number} to your original payment method.`, `It can take 5 to 10 working days to appear, depending on your bank or Mobile Money provider.`, ``, `View your order: ${trackUrl}`].join('\n');
+  return { subject: `Refund for order ${o.number}`, html, text };
+}
+
 export function welcomeOffer(code: string, shopUrl: string, unsubscribeUrl: string): Rendered {
   const html = shell(
     `Welcome! Here's 10% off your first order`,

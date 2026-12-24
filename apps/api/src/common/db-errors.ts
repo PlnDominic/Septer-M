@@ -31,6 +31,12 @@ export function toHttpError(error: DbError): HttpException {
       return new ConflictException(body('PRICE_CHANGED', 'A price changed while you were checking out. Please review your bag.'));
     case 'INVALID_TRANSITION':
       return new ConflictException(body('INVALID_TRANSITION', 'The order cannot move to that status.'));
+    case 'USE_REFUND':
+      return new ConflictException(body('USE_REFUND', 'This order was paid online. Use Refund to return the money; that also cancels it.'));
+    case 'REFUND_IN_PROGRESS':
+      return new ConflictException(body('REFUND_IN_PROGRESS', 'A refund for this order is already in progress. Check the payment provider before trying again.'));
+    case 'NO_PAYMENT_TO_REFUND':
+      return new ConflictException(body('NO_PAYMENT_TO_REFUND', 'There is no online payment on this order to refund. If you paid it back another way, tick “already refunded”.'));
     case 'ORDER_NOT_FOUND':
       return new NotFoundException(body('ORDER_NOT_FOUND', 'Order not found.'));
     case 'PRODUCT_NOT_FOUND':

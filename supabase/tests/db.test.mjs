@@ -568,6 +568,19 @@ describe('discount codes', () => {
       await as('authenticated', ALICE, () => assert.rejects(q(`select * from public.${t}`), /permission denied/));
     }
   });
+  test('refunding with restock frees the code use; refunding without keeps it spent', async () => {
+    const code = await mkCode({ percent: 10, max_uses: 5 });
+    const refund = async (restock) => {
+      const r = (await placeOrder({ items: SUNSCREEN, subtotal: 1600, email: freshEmail(), discountCode: code })).rows[0].r;
+      await db.query(`select public.mark_order_paid($1, 'stripe', $2, $3, 'GBP', '{}'::jsonb)`, [r.number, `cs_${r.number}`, r.total]);
+      const b = (await one('select public.begin_refund($1, false, $2, null, null) as r', [r.number, restock])).r;
+      await db.query(`select public.complete_refund($1, 're_x', 'succeeded', null)`, [b.refundId]);
+    };
+    await refund(true);
+    assert.equal((await codeRow(code)).uses, 0);
+    await refund(false);
+    assert.equal((await codeRow(code)).uses, 1);
+  });
 });
 
 describe('newsletter', () => {
@@ -710,5 +723,130 @@ describe('reviews', () => {
       `select public.submit_review('${ALICE}', 'x', 5, 't', 'long enough body text', 'n')`,
     ];
     for (const role of ['anon', 'authenticated']) for (const c of calls) await as(role, ALICE, () => assert.rejects(q(c), /permission denied for function/));
+  });
+});
+
+describe('refunds', () => {
+  const SLUG = 'niacinamide-clarifying-serum';
+  const PRICE = 1800;
+  async function paidOrder(provider = 'stripe', ref = `cs_${Math.random().toString(36).slice(2)}`) {
+    const { rows } = await placeOrder({ items: [{ slug: SLUG, qty: 1 }], subtotal: PRICE });
+    const o = rows[0].r;
+    await db.query(`select public.mark_order_paid($1, $2, $3, $4, 'GBP', '{}'::jsonb)`, [o.number, provider, ref, o.total]);
+    return { ...o, ref };
+  }
+  const begin = (number, { manual = false, restock = true, note = null } = {}) =>
+    one('select public.begin_refund($1, $2, $3, $4, $5) as r', [number, manual, restock, note, ADMIN]).then((x) => x.r);
+  const complete = (id, ref = 're_1', status = 'succeeded') => one('select public.complete_refund($1, $2, $3, $4) as r', [id, ref, status, '{}']).then((x) => x.r);
+  const status = async (number) => (await one('select status from public.orders where number = $1', [number])).status;
+
+  test('a refund claims the order, then completing it marks the order refunded and puts stock back', async () => {
+    const s0 = await stock(SLUG);
+    const o = await paidOrder();
+    assert.equal(await stock(SLUG), s0 - 1);
+
+    const b = await begin(o.number, { note: 'Customer changed their mind' });
+    assert.equal(b.provider, 'stripe');
+    assert.equal(b.providerRef, o.ref);
+    assert.equal(b.amount, o.total);
+    assert.equal(await status(o.number), 'paid', 'nothing changes until the provider has answered');
+
+    const done = await complete(b.refundId);
+    assert.equal(done.status, 'refunded');
+    assert.equal(await status(o.number), 'refunded');
+    assert.equal(await stock(SLUG), s0, 'restocked');
+    assert.equal((await one(`select status from public.payments where provider_ref = $1`, [o.ref])).status, 'refunded');
+    const ev = await one(`select e.note, e.actor_id from public.order_events e join public.orders x on x.id = e.order_id where x.number = $1 and e.status = 'refunded'`, [o.number]);
+    assert.match(ev.note, /^Refunded \d+\.\d\d GBP via Stripe; items returned to stock\. Customer changed their mind$/);
+    assert.equal(ev.actor_id, ADMIN);
+  });
+
+  test('restock is optional (goods not coming back)', async () => {
+    const s0 = await stock(SLUG);
+    const o = await paidOrder();
+    await complete((await begin(o.number, { restock: false })).refundId);
+    assert.equal(await stock(SLUG), s0 - 1);
+    assert.equal(await status(o.number), 'refunded');
+  });
+
+  test('two clicks cannot ask the provider twice: the second claim is refused', async () => {
+    const o = await paidOrder();
+    const first = await begin(o.number);
+    await rejects(begin(o.number), 'REFUND_IN_PROGRESS', o.number);
+    await complete(first.refundId);
+    await rejects(begin(o.number), 'INVALID_TRANSITION');
+  });
+
+  test('a provider refusal releases the claim so it can be retried', async () => {
+    const o = await paidOrder();
+    const first = await begin(o.number);
+    await db.query(`select public.fail_refund($1, 'card_declined')`, [first.refundId]);
+    assert.equal(await status(o.number), 'paid');
+    assert.equal((await one('select status from public.refunds where id = $1', [first.refundId])).status, 'failed');
+    const second = await begin(o.number);
+    await complete(second.refundId, 're_2', 'pending');
+    assert.equal(await status(o.number), 'refunded');
+    assert.equal((await one('select status from public.refunds where id = $1', [second.refundId])).status, 'pending');
+  });
+
+  test('completing twice is a no-op', async () => {
+    const o = await paidOrder();
+    const b = await begin(o.number);
+    await complete(b.refundId);
+    const s1 = await stock(SLUG);
+    const again = await complete(b.refundId);
+    assert.equal(again.duplicate, true);
+    assert.equal(await stock(SLUG), s1);
+  });
+
+  test('only paid-through orders can be refunded, and a provider payment is required unless recorded manually', async () => {
+    const { rows } = await placeOrder({ items: [{ slug: SLUG, qty: 1 }], subtotal: PRICE });
+    await rejects(begin(rows[0].r.number), 'INVALID_TRANSITION'); // still awaiting payment
+    await db.query(`select public.set_order_status($1, 'paid', 'paid by bank transfer', null)`, [rows[0].r.number]);
+    await rejects(begin(rows[0].r.number), 'NO_PAYMENT_TO_REFUND');
+    const m = await begin(rows[0].r.number, { manual: true });
+    assert.equal(m.provider, 'manual');
+    await complete(m.refundId, 'manual-1');
+    assert.equal(await status(rows[0].r.number), 'refunded');
+    await rejects(begin('SM-NOPE', {}), 'ORDER_NOT_FOUND');
+  });
+
+  test('a manual refund can clear a claim stuck for over two minutes, but not a fresh one', async () => {
+    const o = await paidOrder();
+    const stuck = await begin(o.number);
+    await rejects(begin(o.number, { manual: true }), 'REFUND_IN_PROGRESS');
+    await db.query(`update public.refunds set created_at = now() - interval '5 minutes' where id = $1`, [stuck.refundId]);
+    const m = await begin(o.number, { manual: true });
+    assert.notEqual(m.refundId, stuck.refundId);
+    assert.equal((await one('select status from public.refunds where id = $1', [stuck.refundId])).status, 'failed');
+  });
+
+  test('set_order_status refuses to cancel or refund a provider-paid order, but not a manual one', async () => {
+    const o = await paidOrder();
+    await rejects(db.query(`select public.set_order_status($1, 'cancelled', null, null)`, [o.number]), 'USE_REFUND', o.number);
+    await rejects(db.query(`select public.set_order_status($1, 'refunded', null, null)`, [o.number]), 'USE_REFUND', o.number);
+    await db.query(`select public.set_order_status($1, 'processing', null, null)`, [o.number]);
+    await rejects(db.query(`select public.set_order_status($1, 'cancelled', null, null)`, [o.number]), 'USE_REFUND');
+    assert.equal(await status(o.number), 'processing');
+  });
+
+  test('refunds work after shipping and delivery too', async () => {
+    const o = await paidOrder('paystack', '9001');
+    for (const s of ['processing', 'shipped', 'delivered']) await db.query(`select public.set_order_status($1, $2::public.order_status, null, null)`, [o.number, s]);
+    const b = await begin(o.number, { restock: false });
+    assert.equal(b.provider, 'paystack');
+    await complete(b.refundId, 'rf_1', 'pending');
+    assert.equal(await status(o.number), 'refunded');
+  });
+
+  test('refunds are service-only and readable by admins only', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      for (const c of [`select public.begin_refund('SM-1', false, true, null, null)`, `select public.complete_refund(gen_random_uuid(), 'x', 'succeeded', null)`, `select public.fail_refund(gen_random_uuid(), null)`]) {
+        await as(role, ALICE, () => assert.rejects(q(c), /permission denied for function/));
+      }
+    }
+    await as('anon', null, () => assert.rejects(q('select * from public.refunds'), /permission denied/));
+    assert.equal((await as('authenticated', ALICE, () => q('select * from public.refunds'))).length, 0);
+    assert.ok((await as('authenticated', ADMIN, () => q('select * from public.refunds'))).length > 0);
   });
 });
