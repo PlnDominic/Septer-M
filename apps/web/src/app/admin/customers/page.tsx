@@ -3,8 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { Currency } from '@septer-m/shared';
 import { formatMoney } from '@/lib/money';
-import { useAdmin } from '@/lib/admin/store';
-import { REVENUE_STATUSES, customerName } from '@/lib/admin/types';
+import { useAdminQuery } from '@/lib/admin/use-admin-query';
 import { Card, PageHeader, fmtDate, inputClass, td, th } from '@/components/admin/ui';
 
 interface Customer {
@@ -12,32 +11,28 @@ interface Customer {
   name: string;
   region: 'UK' | 'GH';
   orders: number;
+  /** Paid revenue per currency, from the server. */
   spent: Partial<Record<Currency, number>>;
   last: string;
 }
 
 export default function CustomersPage() {
-  const { orders } = useAdmin();
+  const { data, error, loading, reload } = useAdminQuery<Customer[]>('/customers');
   const [q, setQ] = useState('');
-
-  const customers = useMemo(() => {
-    const map = new Map<string, Customer>();
-    for (const o of orders) {
-      const c = map.get(o.email) ?? { email: o.email, name: customerName(o), region: o.region, orders: 0, spent: {}, last: o.createdAt };
-      c.orders += 1;
-      if (REVENUE_STATUSES.includes(o.status)) c.spent[o.currency] = (c.spent[o.currency] ?? 0) + o.total;
-      if (o.createdAt > c.last) c.last = o.createdAt;
-      map.set(o.email, c);
-    }
-    return [...map.values()].sort((a, b) => b.last.localeCompare(a.last));
-  }, [orders]);
+  const customers = useMemo(() => data ?? [], [data]);
 
   const term = q.trim().toLowerCase();
   const rows = customers.filter((c) => !term || `${c.name} ${c.email}`.toLowerCase().includes(term));
 
   return (
     <>
-      <PageHeader title="Customers" subtitle={`${customers.length} customers, built from order history`} />
+      <PageHeader title="Customers" subtitle={loading && !data ? 'Loading…' : `${customers.length} customers, built from order history`} />
+      {error && (
+        <p role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <span>Couldn&apos;t load customers: {error}</span>
+          <button type="button" onClick={reload} className="underline">Try again</button>
+        </p>
+      )}
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email" aria-label="Search customers" className={`${inputClass} mb-4 sm:max-w-xs`} />
       <Card>
         <div className="overflow-x-auto">
@@ -49,7 +44,7 @@ export default function CustomersPage() {
                   <td className={td}>{c.name}<div className="text-xs text-muted">{c.email}</div></td>
                   <td className={td}>{c.region === 'UK' ? 'UK' : 'Ghana'}</td>
                   <td className={`${td} text-right`}>{c.orders}</td>
-                  <td className={`${td} whitespace-nowrap text-right`}>{(Object.entries(c.spent) as [Currency, number][]).map(([cur, n]) => formatMoney(n, cur)).join(' · ') || '—'}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{(Object.entries(c.spent) as [Currency, number][]).filter(([, n]) => n > 0).map(([cur, n]) => formatMoney(n, cur)).join(' · ') || '—'}</td>
                   <td className={`${td} whitespace-nowrap`}>{fmtDate(c.last)}</td>
                 </tr>
               ))}

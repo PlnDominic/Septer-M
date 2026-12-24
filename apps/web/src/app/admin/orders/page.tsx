@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { formatMoney } from '@/lib/money';
 import { useAdmin } from '@/lib/admin/store';
+import { useAdminQuery } from '@/lib/admin/use-admin-query';
 import { ORDER_STATUSES, STATUS_META, customerName, type OrderStatus } from '@/lib/admin/types';
 import { Card, PageHeader, StatusBadge, fmtDate, inputClass, td, th } from '@/components/admin/ui';
 
@@ -13,11 +14,11 @@ export default function OrdersPage() {
   const [region, setRegion] = useState<'all' | 'UK' | 'GH'>('all');
   const [q, setQ] = useState('');
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { all: orders.length };
-    for (const o of orders) c[o.status] = (c[o.status] ?? 0) + 1;
-    return c;
-  }, [orders]);
+  // Whole-shop totals come from the server, so they stay right beyond the rows loaded here.
+  const { data: serverCounts } = useAdminQuery<Record<string, number>>('/orders/counts');
+  const counts: Record<string, number> = { ...(serverCounts ?? {}) };
+  if (!serverCounts) for (const o of orders) counts[o.status] = (counts[o.status] ?? 0) + 1;
+  counts.all = Object.values(counts).reduce((n, v) => n + v, 0);
 
   const term = q.trim().toLowerCase();
   const rows = orders.filter(
@@ -32,7 +33,7 @@ export default function OrdersPage() {
 
   return (
     <>
-      <PageHeader title="Orders" subtitle={`${orders.length} orders`} />
+      <PageHeader title="Orders" subtitle={`${counts.all} orders`} />
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
         <button type="button" className={tab(status === 'all')} aria-pressed={status === 'all'} onClick={() => setStatus('all')}>All ({counts.all})</button>
