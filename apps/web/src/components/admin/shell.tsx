@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
 import { useAdmin } from '@/lib/admin/store';
+import { useAdminQuery } from '@/lib/admin/use-admin-query';
 import { TO_FULFIL } from '@/lib/admin/types';
 import { CloseIcon, MenuIcon } from '@/components/icons';
 
@@ -21,10 +22,11 @@ const NAV = [
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { orders, ready, loadError, reload } = useAdmin();
+  const { ready, loadError, reload, ordersVersion } = useAdmin();
+  const { data: counts } = useAdminQuery<Record<string, number>>('/orders/counts', ordersVersion);
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
-  const toFulfil = orders.filter((o) => TO_FULFIL.includes(o.status)).length;
+  const toFulfil = TO_FULFIL.reduce((n, s) => n + (counts?.[s] ?? 0), 0);
 
   const active = (href: string) => (href === '/admin' ? pathname === href : pathname.startsWith(href));
 

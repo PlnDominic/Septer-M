@@ -81,6 +81,7 @@ export class PaymentsService {
 
   async handlePaystackEvent(event: { event?: string; data?: Record<string, unknown> }): Promise<WebhookResult> {
     const d = event.data ?? {};
+    if (event.event?.startsWith('refund.')) return this.handlePaystackRefund(event.event, d);
     if (event.event !== 'charge.success' || d.status !== 'success') return { received: true, ignored: event.event ?? 'unknown' };
     const reference = String(d.reference ?? '');
     const number = ((d.metadata as Record<string, string> | undefined)?.order_number) ?? orderNumberFromReference(reference);
@@ -106,6 +107,37 @@ export class PaymentsService {
     const result = res.data as { status?: string; duplicate?: boolean; mismatch?: boolean; review?: boolean };
     if (result.mismatch || result.review) this.log.warn(`${provider} payment for ${number} needs review: ${JSON.stringify(result)}`);
     if (result.status === 'paid' && !result.duplicate && !result.mismatch && !result.review) void this.notifier.confirmed(number);
+    return { received: true, result };
+  }
+
+  /**
+   * Paystack refunds finish in the background; its refund.* events say how one ended. Paystack's field names for these
+   * are not published where we can verify them, so the refund is looked up by every identifier it might carry
+   * (the original transaction reference, which starts with our order number, and the refund id).
+   */
+  private async handlePaystackRefund(name: string, d: Record<string, unknown>): Promise<WebhookResult> {
+    const outcome = ({ 'refund.processed': 'succeeded', 'refund.failed': 'failed', 'refund.needs-attention': 'attention' } as const)[name as 'refund.processed'];
+    if (!outcome) return { received: true, ignored: name };
+
+    const txRef = [d.transaction_reference, (d.transaction as Record<string, unknown> | undefined)?.reference, d.reference].find((v) => typeof v === 'string' && v) as string | undefined;
+    const candidate = txRef ? orderNumberFromReference(txRef) : undefined;
+    const number = candidate && ORDER_NUMBER.test(candidate) ? candidate : null;
+    const refundRef = d.id !== undefined && d.id !== null && d.id !== '' ? String(d.id) : null;
+    if (!number && !refundRef) {
+      this.log.warn(`paystack ${name} ignored: it carried neither a transaction reference nor an id`);
+      return { received: true, ignored: 'unusable' };
+    }
+
+    const res = await this.supabase.admin.rpc('settle_refund', {
+      p_provider: 'paystack', p_order_number: number, p_refund_ref: refundRef, p_outcome: outcome, p_detail: typeof d.status === 'string' ? d.status : name,
+    });
+    if (res.error) throw toHttpError(res.error);
+    const result = res.data as { ignored?: boolean; number?: string };
+    if (result.ignored) {
+      this.log.warn(`paystack ${name} matched no pending refund (order ${number ?? '?'}, refund ${refundRef ?? '?'}); check it in the Paystack dashboard`);
+      return { received: true, ignored: 'no-pending-refund' };
+    }
+    if (outcome !== 'succeeded') this.log.error(`Paystack refund for ${result.number} ${outcome === 'failed' ? 'FAILED' : 'needs attention'}: the customer may not have been repaid`);
     return { received: true, result };
   }
 }

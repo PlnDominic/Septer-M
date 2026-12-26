@@ -21,6 +21,8 @@ interface AdminState extends AdminData {
   /** Why the data could not be loaded, if it could not. */
   loadError: string | null;
   reload: () => void;
+  /** Changes whenever orders may have changed, so pages that fetch their own orders can refetch. */
+  ordersVersion: number;
   setOrderStatus: (number: string, status: OrderStatus, note?: string) => Promise<string | null>;
   /** Returns the customer's money through Stripe/Paystack and marks the order refunded. */
   refundOrder: (number: string, opts: RefundOptions) => Promise<RefundOutcome>;
@@ -39,7 +41,8 @@ export type RefundOutcome = { error: string } | { error: null; message: string }
 
 const AdminContext = createContext<AdminState | null>(null);
 
-const MAX_ORDERS = 500;
+/** Only the latest few orders live here (for the dashboard); the Orders pages ask the server for what they show. */
+const RECENT_ORDERS = 10;
 
 export function AdminProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
@@ -49,19 +52,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
 
-  // Load products and the most recent orders from the shop.
+  // Load products and the latest orders from the shop.
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     (async () => {
       try {
         const products = await api<AdminProduct[]>('/admin/products', { token });
-        const orders: AdminOrder[] = [];
-        for (let offset = 0; offset < MAX_ORDERS; offset += 100) {
-          const page = await api<{ total: number; orders: AdminOrder[] }>(`/admin/orders?limit=100&offset=${offset}`, { token });
-          orders.push(...page.orders);
-          if (orders.length >= page.total || page.orders.length === 0) break;
-        }
+        const page = await api<{ total: number; orders: AdminOrder[] }>(`/admin/orders?limit=${RECENT_ORDERS}`, { token });
+        const orders = page.orders;
         if (cancelled) return;
         setData({ products, orders });
         setLoadError(null);
@@ -82,14 +81,13 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     async (number: string, status: OrderStatus, note?: string): Promise<string | null> => {
       try {
         await api(`/admin/orders/${encodeURIComponent(number)}/status`, { body: { status, note: note || undefined }, token });
-        const fresh = await api<AdminOrder>(`/admin/orders/${encodeURIComponent(number)}`, { token });
-        setData((d) => ({ ...d, orders: d.orders.map((o) => (o.number === number ? fresh : o)) }));
+        reload();
         return null;
       } catch (e) {
         return orderErrorMessage(e);
       }
     },
-    [token],
+    [token, reload],
   );
 
   const refundOrder = useCallback(
@@ -99,11 +97,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           body: { restock: opts.restock, note: opts.note || undefined, alreadyRefunded: opts.alreadyRefunded || undefined },
           token,
         });
-        const [fresh, products] = await Promise.all([
-          api<AdminOrder>(`/admin/orders/${encodeURIComponent(number)}`, { token }),
-          opts.restock ? api<AdminProduct[]>('/admin/products', { token }) : null,
-        ]);
-        setData((d) => ({ products: products ?? d.products, orders: d.orders.map((o) => (o.number === number ? fresh : o)) }));
+        reload(); // refreshes orders, counts and (if items went back on the shelf) stock
         const who = res.provider === 'stripe' ? 'Stripe' : res.provider === 'paystack' ? 'Paystack' : null;
         return {
           error: null,
@@ -117,7 +111,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return { error: orderErrorMessage(e) };
       }
     },
-    [token],
+    [token, reload],
   );
 
   const saveProduct = useCallback(
@@ -153,8 +147,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ...data, ready, loadError, reload, setOrderStatus, refundOrder, saveProduct, deleteProduct }),
-    [data, ready, loadError, reload, setOrderStatus, refundOrder, saveProduct, deleteProduct],
+    () => ({ ...data, ready, loadError, reload, ordersVersion: version, setOrderStatus, refundOrder, saveProduct, deleteProduct }),
+    [data, ready, loadError, reload, version, setOrderStatus, refundOrder, saveProduct, deleteProduct],
   );
   return <AdminContext.Provider value={value}>{children}</AdminContext.Provider>;
 }

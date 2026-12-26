@@ -729,6 +729,9 @@ describe('reviews', () => {
 describe('refunds', () => {
   const SLUG = 'niacinamide-clarifying-serum';
   const PRICE = 1800;
+  before(async () => {
+    await db.query(`update public.products set stock = 500 where slug = $1`, [SLUG]);
+  });
   async function paidOrder(provider = 'stripe', ref = `cs_${Math.random().toString(36).slice(2)}`) {
     const { rows } = await placeOrder({ items: [{ slug: SLUG, qty: 1 }], subtotal: PRICE });
     const o = rows[0].r;
@@ -837,6 +840,50 @@ describe('refunds', () => {
     assert.equal(b.provider, 'paystack');
     await complete(b.refundId, 'rf_1', 'pending');
     assert.equal(await status(o.number), 'refunded');
+  });
+
+  const settle = (number, ref, outcome, detail = null) =>
+    one('select public.settle_refund($1, $2, $3, $4, $5) as r', ['paystack', number, ref, outcome, detail]).then((x) => x.r);
+  const notes = async (number) =>
+    (await q(`select e.note from public.order_events e join public.orders x on x.id = e.order_id where x.number = $1 order by e.created_at, e.id`, [number])).map((r) => r.note);
+
+  test('a Paystack refund that finishes is confirmed once, matched by refund id or by order', async () => {
+    const o = await paidOrder('paystack', '7001');
+    const b = await begin(o.number);
+    await complete(b.refundId, 'rf_555', 'pending');
+    assert.deepEqual(await settle('SM-OTHER', 'rf_unknown', 'succeeded'), { ignored: true }, 'matches nothing');
+    assert.equal((await settle(null, 'rf_555', 'succeeded')).outcome, 'succeeded');
+    assert.equal((await one('select status from public.refunds where id = $1', [b.refundId])).status, 'succeeded');
+    assert.match((await notes(o.number)).at(-1), /Paystack confirmed the refund of \d+\.\d\d GBP has been paid out/);
+    assert.deepEqual(await settle(o.number, 'rf_555', 'succeeded'), { ignored: true }, 'a repeat does nothing');
+    assert.equal(await status(o.number), 'refunded');
+
+    const o2 = await paidOrder('paystack', '7002');
+    const b2 = await begin(o2.number);
+    await complete(b2.refundId, 'rf_556', 'pending');
+    assert.equal((await settle(o2.number, null, 'succeeded')).outcome, 'succeeded', 'matched by order number alone');
+  });
+
+  test('a failed Paystack refund is flagged on the order so the customer is not forgotten', async () => {
+    const o = await paidOrder('paystack', '7003');
+    const b = await begin(o.number);
+    await complete(b.refundId, 'rf_900', 'pending');
+    await settle(o.number, 'rf_900', 'attention');
+    assert.equal((await one('select status from public.refunds where id = $1', [b.refundId])).status, 'pending', 'still waiting on Paystack');
+    await settle(o.number, 'rf_900', 'failed', 'declined by processor');
+    assert.equal((await one('select status from public.refunds where id = $1', [b.refundId])).status, 'failed');
+    const n = await notes(o.number);
+    assert.ok(n.some((x) => /ACTION NEEDED: Paystack needs attention/.test(x)));
+    assert.ok(n.some((x) => /ACTION NEEDED: Paystack could not complete the refund of .* NOT been repaid/.test(x)));
+  });
+
+  test('only pending refunds of the right provider can be settled; the function is service-only', async () => {
+    const o = await paidOrder('stripe', 'cs_settle');
+    const b = await begin(o.number);
+    await complete(b.refundId, 're_x', 'succeeded');
+    assert.deepEqual(await settle(o.number, 're_x', 'failed'), { ignored: true });
+    await rejects(settle(o.number, null, 'nonsense'), 'INVALID_REFUND_STATUS');
+    for (const role of ['anon', 'authenticated']) await as(role, ALICE, () => assert.rejects(q(`select public.settle_refund('paystack', 'SM-1', null, 'failed', null)`), /permission denied for function/));
   });
 
   test('refunds are service-only and readable by admins only', async () => {

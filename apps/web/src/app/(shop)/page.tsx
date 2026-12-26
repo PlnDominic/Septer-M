@@ -1,7 +1,8 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { concernCounts } from '@septer-m/shared';
-import { CATEGORIES, PRODUCTS } from '@/lib/products';
+import { CATEGORIES } from '@/lib/products';
+import { getCatalogue } from '@/lib/catalogue';
 import { ProductCard } from '@/components/product-card';
 import { ProductVisual } from '@/components/product-visual';
 import { Price } from '@/components/price';
@@ -18,7 +19,8 @@ const SectionHead = ({ title, href }: { title: string; href: string }) => (
   </div>
 );
 
-export default function Home() {
+export default async function Home() {
+  const PRODUCTS = await getCatalogue();
   const newArrivals = PRODUCTS.filter((p) => p.isNew);
   const best = PRODUCTS.filter((p) => p.bestSeller).slice(0, 3);
 

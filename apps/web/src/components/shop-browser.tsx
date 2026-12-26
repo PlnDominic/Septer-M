@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { concernCounts, searchProducts } from '@septer-m/shared';
-import { CATEGORIES, PRODUCTS } from '@/lib/products';
+import { CATEGORIES } from '@/lib/products';
 import { formatMoney } from '@/lib/money';
 import { PRICE_BANDS } from '@/lib/site';
 import { ProductCard } from './product-card';
-import { useShop } from './providers';
+import { useCatalogue, useShop } from './providers';
 import { CloseIcon } from './icons';
 
 const SORTS = [
@@ -20,9 +20,6 @@ const SORTS = [
 ] as const;
 type SortId = (typeof SORTS)[number]['id'];
 
-const CONCERNS = concernCounts(PRODUCTS);
-const SKIN_TYPES = [...new Set(PRODUCTS.flatMap((p) => p.skinTypes))].filter((s) => s !== 'All').sort();
-
 const field = 'h-11 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-ink';
 const pill = (active: boolean) =>
   `inline-flex h-10 items-center whitespace-nowrap rounded-full border px-4 text-sm ${active ? 'border-ink bg-ink text-white' : 'border-line bg-card hover:border-ink'}`;
@@ -31,6 +28,9 @@ export function ShopBrowser() {
   const params = useSearchParams();
   const router = useRouter();
   const { currency } = useShop();
+  const { products } = useCatalogue();
+  const CONCERNS = useMemo(() => concernCounts(products), [products]);
+  const SKIN_TYPES = useMemo(() => [...new Set(products.flatMap((p) => p.skinTypes))].filter((s) => s !== 'All').sort(), [products]);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const q = params.get('q')?.trim() ?? '';
@@ -57,7 +57,7 @@ export function ShopBrowser() {
   ];
 
   const { items, corrected } = useMemo(() => {
-    const searched = q ? searchProducts(PRODUCTS, q) : { results: PRODUCTS, correctedQuery: undefined };
+    const searched = q ? searchProducts(products, q) : { results: products, correctedQuery: undefined };
     let list = searched.results.filter((p) => {
       if (category && p.category !== category) return false;
       if (collection === 'new' && !p.isNew) return false;

@@ -25,7 +25,7 @@ const manual = [
   'Confirm how import duties / VAT are handled for UK to Ghana orders, and add it to the Delivery page.',
   'Run supabase/setup.sql (new project) or the newest files in supabase/migrations (existing project) on your Supabase database, then make yourself admin (see README).',
   'Add the Stripe and Paystack webhook URLs in each dashboard and check a real test payment marks an order Paid (README: Payments).',
-  'Refunds: in Stripe test mode, pay for an order then refund it in Admin > Orders and check the money shows as refunded in Stripe. Do the same with a small Paystack card payment. Paystack refunds finish in the background, and Mobile Money refunds may not be supported on every network: if Paystack refuses one, refund it from the Paystack dashboard and tick "already refunded" in the admin.',
+  'Refunds: in Stripe test mode, pay for an order then refund it in Admin > Orders and check the money shows as refunded in Stripe. Do the same with a small Paystack card payment. Paystack refunds finish in the background (the order's timeline should then say Paystack confirmed it; add the refund.* events if your Paystack dashboard lets you choose events), and Mobile Money refunds may not be supported on every network: if Paystack refuses one, refund it from the Paystack dashboard and tick "already refunded" in the admin.',
   'Verify your sending domain in Resend, place a test order and check the confirmation email arrives (and is not in spam).',
   'Mobile Money: test each network (MTN, Telecel, AirtelTigo) with a small real payment. Telecel/Vodafone approval prompts vary and could not be verified in advance.',
   'Replace stock photography with your own product photos (apps/web/public/images/CREDITS.md).',

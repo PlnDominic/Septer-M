@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { formatMoney } from '@/lib/money';
-import { getProduct } from '@/lib/products';
-import { useShop } from '@/components/providers';
+import { useCatalogue, useShop } from '@/components/providers';
 import { useToast } from '@/components/toast';
 import { ProductVisual } from '@/components/product-visual';
 import { CartDelivery } from '@/components/cart-delivery';
 
 export default function CartPage() {
   const { lines, currency, setQty, add, stockOf } = useShop();
+  const { get: getProduct } = useCatalogue();
   const toast = useToast();
 
   /** Removing is easy to do by accident on a phone, so offer an Undo. */

@@ -32,7 +32,7 @@ export const CATEGORIES: { id: Category; label: string; image: string }[] = [
   { id: 'mask', label: 'Masks', image: '/images/lifestyle/cat-mask.jpg' },
 ];
 
-// Placeholder catalogue - replaced by Supabase data in the catalogue phase.
+// Bundled fallback catalogue: used only when the live one (lib/catalogue.ts) can't be loaded, and for the admin's image list.
 const BASE: Omit<Product, 'isNew' | 'bestSeller' | 'compareAt' | 'rating' | 'image'>[] = [
   {
     slug: 'gentle-gel-cleanser',

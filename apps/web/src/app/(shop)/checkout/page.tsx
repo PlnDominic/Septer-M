@@ -13,12 +13,11 @@ import {
   type MomoNetwork,
   type Region,
 } from '@septer-m/shared';
-import { getProduct } from '@/lib/products';
 import { api, apiEnabled, ApiError, orderErrorMessage, type PlacedOrder } from '@/lib/api';
 import { checkPostcode, type PostcodeCheck } from '@/lib/postcode';
 import { formatMoney } from '@/lib/money';
 import { useAuth } from '@/components/auth-provider';
-import { useShop } from '@/components/providers';
+import { useCatalogue, useShop } from '@/components/providers';
 import { formatArrival, useNow } from '@/lib/delivery-format';
 import { RETURN_DAYS } from '@/lib/site';
 import { ProductVisual } from '@/components/product-visual';
@@ -33,6 +32,7 @@ type Errors = Record<string, string>;
 export default function CheckoutPage() {
   const router = useRouter();
   const { ready, lines, region, setRegion, currency, clear, stockOf } = useShop();
+  const { get: getProduct } = useCatalogue();
   const [email, setEmail] = useState('');
   const [uk, setUk] = useState(emptyUk);
   const [gh, setGh] = useState(emptyGh);

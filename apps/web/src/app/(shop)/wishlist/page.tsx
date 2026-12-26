@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { PRODUCTS } from '@/lib/products';
-import { useShop } from '@/components/providers';
+import { useCatalogue, useShop } from '@/components/providers';
 import { ProductCard } from '@/components/product-card';
 
 export default function Wishlist() {
   const { wishlist } = useShop();
-  const items = PRODUCTS.filter((p) => wishlist.includes(p.slug));
+  const { products } = useCatalogue();
+  const items = products.filter((p) => wishlist.includes(p.slug));
   return (
     <div className="py-12">
       <h1 className="font-display text-4xl">Wishlist</h1>

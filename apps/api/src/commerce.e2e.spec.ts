@@ -387,6 +387,52 @@ describe('Commerce API (HTTP)', () => {
       expect((calls.rpc[0][1] as { p_order_number: string }).p_order_number).toBe('SM-1001');
     });
 
+    describe('refund events', () => {
+      const refundBody = (ev: string, data: Record<string, unknown>) => JSON.stringify({ event: ev, data });
+      const settled = { settle_refund: { data: { number: 'SM-1001', outcome: 'succeeded' } } };
+
+      it('refund.processed settles the refund, found from the original transaction reference', async () => {
+        await boot({ rpc: settled });
+        const res = await send(refundBody('refund.processed', { status: 'processed', transaction_reference: 'SM-1001.m3k9', id: 88 }));
+        expect(res.statusCode).toBe(200);
+        expect(calls.rpc).toEqual([['settle_refund', { p_provider: 'paystack', p_order_number: 'SM-1001', p_refund_ref: '88', p_outcome: 'succeeded', p_detail: 'processed' }]]);
+      });
+
+      it('also finds it from a nested transaction or from the refund id alone', async () => {
+        await boot({ rpc: settled });
+        await send(refundBody('refund.processed', { status: 'processed', transaction: { reference: 'SM-1001.zz' } }));
+        expect(calls.rpc[0][1]).toMatchObject({ p_order_number: 'SM-1001', p_refund_ref: null });
+        await send(refundBody('refund.processed', { status: 'processed', id: 91 }));
+        expect(calls.rpc[1][1]).toMatchObject({ p_order_number: null, p_refund_ref: '91' });
+      });
+
+      it('refund.failed and refund.needs-attention are passed on so the admin is warned', async () => {
+        await boot({ rpc: { settle_refund: { data: { number: 'SM-1001', outcome: 'failed' } } } });
+        await send(refundBody('refund.failed', { status: 'failed', transaction_reference: 'SM-1001.m3k9' }));
+        await send(refundBody('refund.needs-attention', { status: 'needs-attention', transaction_reference: 'SM-1001.m3k9' }));
+        expect(calls.rpc.map(([, a]) => (a as { p_outcome: string }).p_outcome)).toEqual(['failed', 'attention']);
+      });
+
+      it('in-progress events, unmatched refunds and unusable payloads change nothing but are acknowledged', async () => {
+        await boot({ rpc: { settle_refund: { data: { ignored: true } } } });
+        for (const ev of ['refund.pending', 'refund.processing']) {
+          const res = await send(refundBody(ev, { transaction_reference: 'SM-1001.m3k9' }));
+          expect([res.statusCode, res.json().ignored]).toEqual([200, ev]);
+        }
+        expect(calls.rpc).toHaveLength(0);
+        expect((await send(refundBody('refund.processed', { transaction_reference: 'SM-1001.m3k9' }))).json().ignored).toBe('no-pending-refund');
+        expect((await send(refundBody('refund.processed', { status: 'processed' }))).json().ignored).toBe('unusable');
+        expect((await send(refundBody('refund.processed', { transaction_reference: 'garbage' }))).json().ignored).toBe('unusable');
+      });
+
+      it('a database error is a 500 so Paystack retries; a bad signature is refused', async () => {
+        await boot({ rpc: { settle_refund: { error: { message: 'connection lost' } } } });
+        expect((await send(refundBody('refund.processed', { transaction_reference: 'SM-1001.m3k9' }))).statusCode).toBe(500);
+        const raw = refundBody('refund.processed', { transaction_reference: 'SM-1001.m3k9' });
+        expect((await send(raw, signPaystack(raw, 'sk_other_key_value'))).statusCode).toBe(400);
+      });
+    });
+
     it('rejects bad or missing signatures and tampered bodies', async () => {
       await boot({ rpc: paid });
       const raw = body();

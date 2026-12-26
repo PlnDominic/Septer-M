@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { PRODUCTS, getProduct } from '@/lib/products';
+import { getCatalogue, getCatalogueProduct } from '@/lib/catalogue';
 import { Price } from '@/components/price';
 import { ProductVisual } from '@/components/product-visual';
 import { PurchasePanel } from '@/components/purchase-panel';
@@ -8,12 +8,15 @@ import { ProductCard } from '@/components/product-card';
 import { Reviews } from '@/components/reviews';
 import { SITE_URL } from '@/lib/site-url';
 
-export function generateStaticParams() {
-  return PRODUCTS.map((p) => ({ slug: p.slug }));
+// Products added later are rendered on first visit and then cached, so they do not need a rebuild.
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return (await getCatalogue()).map((p) => ({ slug: p.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
-  const product = getProduct((await params).slug);
+  const product = await getCatalogueProduct((await params).slug);
   if (!product) return {};
   const description = `${product.tagline}. ${product.sizeMl} ml. Delivered to the UK and Ghana.`;
   return {
@@ -25,9 +28,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
-  const product = getProduct((await params).slug);
+  const slug = (await params).slug;
+  const all = await getCatalogue();
+  const product = all.find((p) => p.slug === slug);
   if (!product) notFound();
-  const related = PRODUCTS.filter((p) => p.category === product.category && p.slug !== product.slug).slice(0, 4);
+  const related = all.filter((p) => p.category === product.category && p.slug !== product.slug).slice(0, 4);
 
   return (
     <div className="pt-6 pb-24 md:py-12">

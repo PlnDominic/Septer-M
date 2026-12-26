@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { MOMO_NETWORKS } from '@septer-m/shared';
 import { formatMoney } from '@/lib/money';
 import { useAdmin } from '@/lib/admin/store';
+import { useAdminQuery } from '@/lib/admin/use-admin-query';
 import { STATUS_META, customerName, type AdminOrder, type OrderStatus } from '@/lib/admin/types';
 import { Card, PageHeader, StatusBadge, btnGhost, btnPrimary, fmtDateTime, inputClass } from '@/components/admin/ui';
 
@@ -30,7 +31,7 @@ function Address({ order }: { order: AdminOrder }) {
 
 export default function OrderDetail() {
   const { number } = useParams<{ number: string }>();
-  const { orders, setOrderStatus, refundOrder } = useAdmin();
+  const { setOrderStatus, refundOrder, ordersVersion } = useAdmin();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -39,12 +40,12 @@ export default function OrderDetail() {
   const [already, setAlready] = useState(false);
   const [refundBusy, setRefundBusy] = useState(false);
   const [refundResult, setRefundResult] = useState<{ error: string | null; message?: string } | null>(null);
-  const order = orders.find((o) => o.number === number);
+  const { data: order, error: loadError, loading } = useAdminQuery<AdminOrder>(`/orders/${encodeURIComponent(number)}`, ordersVersion);
 
   if (!order) {
     return (
       <>
-        <PageHeader title="Order not found" />
+        <PageHeader title={loading ? 'Loading order…' : loadError ? 'Order not found' : 'Order'} subtitle={!loading && loadError ? loadError : undefined} />
         <Link href="/admin/orders" className="underline">Back to orders</Link>
       </>
     );

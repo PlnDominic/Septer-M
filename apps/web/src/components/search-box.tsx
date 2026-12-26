@@ -4,9 +4,8 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { searchProducts } from '@septer-m/shared';
-import { PRODUCTS } from '@/lib/products';
 import { formatMoney } from '@/lib/money';
-import { useShop } from './providers';
+import { useCatalogue, useShop } from './providers';
 import { SearchIcon } from './icons';
 
 const MAX_SUGGESTIONS = 5;
@@ -15,6 +14,7 @@ const MAX_SUGGESTIONS = 5;
 export function SearchBox({ autoFocus, onDone, className = '' }: { autoFocus?: boolean; onDone?: () => void; className?: string }) {
   const router = useRouter();
   const { currency } = useShop();
+  const { products } = useCatalogue();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -22,7 +22,7 @@ export function SearchBox({ autoFocus, onDone, className = '' }: { autoFocus?: b
   const inputRef = useRef<HTMLInputElement>(null);
 
   const term = q.trim();
-  const found = useMemo(() => (term.length >= 2 ? searchProducts(PRODUCTS, term) : null), [term]);
+  const found = useMemo(() => (term.length >= 2 ? searchProducts(products, term) : null), [term, products]);
   const suggestions = found?.results.slice(0, MAX_SUGGESTIONS) ?? [];
   // options: each suggestion, then "see all results"
   const optionCount = term.length >= 2 ? suggestions.length + 1 : 0;

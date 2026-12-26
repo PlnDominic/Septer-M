@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Poppins } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/components/providers';
+import { getCatalogue } from '@/lib/catalogue';
 import { SITE_URL } from '@/lib/site-url';
 
 const poppins = Poppins({ subsets: ['latin'], weight: ['600', '700'], variable: '--font-poppins', display: 'swap' });
@@ -20,12 +21,13 @@ export const metadata = {
   twitter: { card: 'summary_large_image' as const },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const products = await getCatalogue();
   return (
     <html lang="en" className={poppins.variable}>
       {/* Flex column so the footer sits at the bottom of the window on short pages. */}
       <body className="flex min-h-screen flex-col overflow-x-clip">
-        <Providers>{children}</Providers>
+        <Providers products={products}>{children}</Providers>
       </body>
     </html>
   );
