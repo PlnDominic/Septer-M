@@ -68,7 +68,7 @@ export class AdminService {
   async setOrderStatus(number: string, status: OrderStatus, note: string | undefined, actorId: string) {
     const result = await this.rpc<{ number: string; status: OrderStatus }>('set_order_status', { p_order_number: number, p_status: status, p_note: note ?? null, p_actor: actorId });
     // Tell the customer when their order is on its way (the note is where tracking details go).
-    if (status === 'shipped') void this.notifier.shipped(number, note);
+    if (status === 'shipped') await this.notifier.shipped(number, note);
     return result;
   }
 

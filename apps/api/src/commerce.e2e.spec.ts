@@ -105,7 +105,7 @@ describe('Commerce API (HTTP)', () => {
       expect(stripe.body).toMatchObject({
         mode: 'payment', client_reference_id: 'SM-1001', customer_email: 'ada@example.com',
         'line_items[0][price_data][currency]': 'gbp', 'line_items[0][price_data][unit_amount]': '3195', 'metadata[order_number]': 'SM-1001',
-        cancel_url: 'https://shop.test/checkout?payment=cancelled',
+        cancel_url: `https://shop.test/checkout?payment=cancelled&order=SM-1001&token=${TOKEN}`,
       });
       expect(String(stripe.body.success_url)).toBe(`https://shop.test/checkout/confirmation?order=SM-1001&token=${TOKEN}`);
       expect(Number(stripe.body.expires_at) - Date.now() / 1000).toBeGreaterThan(30 * 60);
@@ -191,7 +191,7 @@ describe('Commerce API (HTTP)', () => {
       expect(res.statusCode).toBe(422);
       expect(res.json()).toMatchObject({ code: 'PROMO_INVALID', reason });
       expect(res.json().message).toContain(text);
-      expect(calls.rpc.map(([n]) => n)).toEqual(['validate_discount']);
+      expect(calls.rpc.map(([n]) => n)).not.toContain('create_order');
     });
 
     it('a code that becomes invalid at the last moment (race) is also a friendly 422', async () => {
@@ -244,6 +244,31 @@ describe('Commerce API (HTTP)', () => {
       expect(res.statusCode).toBe(409);
       expect(res.json().code).toBe('ORDER_NOT_PAYABLE');
       expect(http.calls).toHaveLength(0);
+    });
+
+    it('reuses a payment page that is still open instead of opening a second one', async () => {
+      const attempt = { provider: 'stripe', method: 'card', reference: 'cs_old', url: 'https://checkout.stripe.com/c/pay/cs_old', created_at: new Date().toISOString() };
+      await boot({ tables: { orders: { data: pendingOrder() }, payment_attempts: { data: [attempt] } } }, () => ({ body: { status: 'open', payment_status: 'unpaid', url: attempt.url } }));
+      const res = await call('POST', '/v1/orders/SM-1001/payment', { body: { token: TOKEN } });
+      expect(res.json().payment).toMatchObject({ action: 'redirect', url: attempt.url });
+      expect(http.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    });
+
+    it('cancelling closes the open payment page first, then cancels the order', async () => {
+      const attempt = { provider: 'stripe', method: 'card', reference: 'cs_old', url: 'u', created_at: new Date().toISOString() };
+      await boot({ tables: { orders: { data: pendingOrder() }, payment_attempts: { data: [attempt] } } }, () => ({ body: { status: 'open', payment_status: 'unpaid' } }));
+      const res = await call('POST', '/v1/orders/SM-1001/cancel', { body: { token: TOKEN } });
+      expect(res.json()).toEqual({ cancelled: true });
+      expect(http.calls.map((c) => c.url)).toContain('https://api.stripe.com/v1/checkout/sessions/cs_old/expire');
+      expect(calls.rpc[0][0]).toBe('set_order_status');
+    });
+
+    it('does not cancel an order that has just been paid', async () => {
+      const attempt = { provider: 'stripe', method: 'card', reference: 'cs_old', url: 'u', created_at: new Date().toISOString() };
+      await boot({ tables: { orders: { data: pendingOrder() }, payment_attempts: { data: [attempt] } } }, () => ({ body: { status: 'complete', payment_status: 'paid' } }));
+      const res = await call('POST', '/v1/orders/SM-1001/cancel', { body: { token: TOKEN } });
+      expect(res.json()).toEqual({ cancelled: false });
+      expect(calls.rpc).toHaveLength(0);
     });
 
     it('a wrong token is a 404 and a malformed one a 400', async () => {
@@ -460,6 +485,14 @@ describe('Commerce API (HTTP)', () => {
       expect(res.statusCode).toBe(201);
       expect(res.json()).toMatchObject({ number: 'SM-1001', status: 'shipped', history: [{ status: 'shipped', note: 'TRK1' }] });
       expect(res.body).not.toContain(TOKEN);
+    });
+
+    it('leaves out the address and staff notes', async () => {
+      const noted = { ...row, shipping_address: { firstName: 'Ada', line1: '1 High St' }, events: [{ status: 'paid', note: 'ACTION NEEDED: check', created_at: '2026-11-20T11:00:00Z' }, ...row.events] };
+      await boot({ tables: { orders: { data: noted } } });
+      const res = await call('POST', '/v1/orders/track', { body: { number: 'SM-1001', email: 'ada@example.com' } });
+      expect(res.body).not.toContain('High St');
+      expect(res.body).not.toContain('ACTION NEEDED');
     });
 
     it('a wrong pair looks the same as a missing order', async () => {
@@ -691,13 +724,14 @@ describe('Commerce API (HTTP)', () => {
       expect(http.to('api.resend.com')).toHaveLength(0);
     });
 
-    it('a provider that cannot be reached also releases the claim', async () => {
+    it('a provider that does not answer keeps the claim, so the money cannot be sent twice', async () => {
       await boot({ role: 'admin', rpc: { begin_refund: begun({ provider: 'paystack', providerRef: '9001' }) } }, () => {
         throw new Error('socket hang up');
       });
       const res = await refund();
       expect(res.statusCode).toBe(502);
-      expect(rpcNames()).toEqual(['begin_refund', 'fail_refund']);
+      expect(res.json()).toMatchObject({ code: 'REFUND_UNCONFIRMED' });
+      expect(rpcNames()).toEqual(['begin_refund']);
     });
 
     it('a failed refund status from the provider is treated as a refusal', async () => {

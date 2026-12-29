@@ -25,11 +25,15 @@ export interface AdminOrder extends Order {
   discountCode?: string;
   status: OrderStatus;
   history: { status: OrderStatus; at: string; note?: string }[];
+  /** Only on a single order's page. */
+  payments?: { provider: string; status: string }[];
 }
 
 export interface AdminProduct extends Product {
   stock: number;
   status: 'active' | 'draft';
+  /** Sent on save: the stock the edit form opened with. */
+  expectedStock?: number;
 }
 
 export const LOW_STOCK = 10;

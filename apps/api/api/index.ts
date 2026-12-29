@@ -15,6 +15,10 @@ async function init(): Promise<Server> {
 }
 
 export default async function (req: IncomingMessage, res: ServerResponse) {
-  server ??= init();
+  // A failed start must not be cached, or this instance would fail every request after it.
+  server ??= init().catch((e) => {
+    server = undefined;
+    throw e;
+  });
   (await server).emit('request', req, res);
 }

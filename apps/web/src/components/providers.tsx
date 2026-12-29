@@ -110,7 +110,7 @@ function ShopProvider({ children }: { children: ReactNode }) {
     (slug, qty = 1, options) => {
       setLines((cur) =>
         cur.some((l) => l.slug === slug)
-          ? cur.map((l) => (l.slug === slug ? { ...l, qty: l.qty + qty } : l))
+          ? cur.map((l) => (l.slug === slug ? { ...l, qty: Math.min(20, l.qty + qty) } : l))
           : [...cur, { slug, qty }],
       );
       if (options?.silent) return;

@@ -50,3 +50,18 @@ export function toOrderDto(row: OrderRow) {
       .map((e) => ({ status: e.status, at: e.created_at, note: e.note ?? undefined })),
   };
 }
+
+/**
+ * What customers see. Timeline notes are written for staff (payment warnings, refund reasons), so only the
+ * note sent with the dispatch (tracking details) is passed on.
+ */
+export function toPublicOrderDto(row: OrderRow) {
+  const dto = toOrderDto(row);
+  const dispatch = dto.history.findIndex((h) => h.status === 'shipped');
+  return {
+    ...dto,
+    history: dto.history
+      .map((h, i) => ({ status: h.status, at: h.at, note: i === dispatch ? h.note : undefined }))
+      .filter((h, i, all) => i === 0 || h.status !== all[i - 1].status),
+  };
+}

@@ -4,6 +4,7 @@ import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/components/auth-provider';
+import { DeleteAccount } from '@/components/account/delete-account';
 import { AuthForms } from '@/components/account/auth-forms';
 import { OrderHistory } from '@/components/account/order-history';
 
@@ -14,7 +15,7 @@ function AccountContent() {
 
   // Sent here from checkout? Go back once signed in. Only same-site paths are allowed.
   useEffect(() => {
-    if (user && next && /^\/(?!\/)/.test(next)) router.replace(next);
+    if (user && next && /^\/(?![/\\])/.test(next)) router.replace(next);
   }, [user, next, router]);
 
   if (!configured) {
@@ -64,6 +65,7 @@ function AccountContent() {
 
       <h2 className="mt-10 mb-4 text-lg">Your orders</h2>
       <OrderHistory />
+      {profile && profile.role !== 'admin' && <DeleteAccount />}
     </div>
   );
 }

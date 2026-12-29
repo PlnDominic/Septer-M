@@ -15,8 +15,6 @@
     "@nestjs/platform-fastify": "^11.2.11",
     "@septer-m/shared": "workspace:*",
     "@supabase/supabase-js": "^2.119.2",
-    "class-transformer": "^0.5.1",
-    "class-validator": "^0.15.1",
     "fastify": "^5.12.8",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

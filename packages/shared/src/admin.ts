@@ -51,6 +51,8 @@ export const adminProductSchema = z
     bestSeller: z.boolean().default(false),
     status: z.enum(['draft', 'active']),
     stock: z.number().int().min(0),
+    /** The stock the edit form opened with; the save is refused if it has changed since. */
+    expectedStock: z.number().int().min(0).optional(),
   })
   .refine((p) => !p.compareAt || (p.compareAt.GBP > p.price.GBP && p.compareAt.GHS > p.price.GHS), {
     message: 'Was price must be higher than the price',

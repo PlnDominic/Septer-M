@@ -9,6 +9,18 @@ import { StripeService } from './stripe.service';
 
 const ORDER_NUMBER = /^SM-\d{3,12}$/;
 
+const ALREADY_PAID = 'We’ve already received a payment for this order. This page will update in a moment.';
+/** How long an unanswered Mobile Money prompt is treated as still live. */
+const MOMO_PROMPT_MS = 5 * 60_000;
+
+interface Attempt {
+  provider: 'stripe' | 'paystack';
+  method: 'card' | 'momo';
+  reference: string;
+  url: string | null;
+  created_at: string;
+}
+
 export interface WebhookResult {
   received: true;
   ignored?: string;
@@ -35,20 +47,84 @@ export class PaymentsService {
       return { action: 'none', reason: 'PAYMENTS_NOT_CONFIGURED' };
     }
     try {
+      const earlier = await this.resume(order, choice);
+      if (earlier) return earlier;
       if (uk) {
         const s = await this.stripe.createCheckoutSession(order, web);
+        await this.record(order.number, { provider: 'stripe', method: 'card', reference: s.id, url: s.url });
         return { action: 'redirect', provider: 'stripe', url: s.url };
       }
       if (choice.method === 'card') {
         const p = await this.paystack.initializeCard(order, web);
+        await this.record(order.number, { provider: 'paystack', method: 'card', reference: p.reference, url: p.url });
         return { action: 'redirect', provider: 'paystack', url: p.url };
       }
       const c = await this.paystack.chargeMobileMoney(order, choice.network, choice.phone);
+      if (c.status !== 'failed') await this.record(order.number, { provider: 'paystack', method: 'momo', reference: c.reference, url: null });
       return this.momoAction(choice.network, c);
     } catch (e) {
       if (!(e instanceof PaymentInitError)) this.log.error(`Unexpected payment error for ${order.number}: ${(e as Error).message}`);
       return { action: 'error', message: 'We couldn’t start your payment. Nothing has been charged. Please try again.' };
     }
+  }
+
+  private async attempts(number: string): Promise<Attempt[]> {
+    const res = await this.supabase.admin
+      .from('payment_attempts')
+      .select('provider, method, reference, url, created_at')
+      .eq('order_number', number)
+      .order('created_at', { ascending: false })
+      .limit(5);
+    // Missing table (migration not run yet) must not stop people paying.
+    if (res.error) this.log.warn(`Could not read payment attempts: ${res.error.message}`);
+    return (res.data as Attempt[] | null) ?? [];
+  }
+
+  private async record(number: string, a: Omit<Attempt, 'created_at'>): Promise<void> {
+    const res = await this.supabase.admin.from('payment_attempts').insert({ order_number: number, ...a });
+    if (res.error) this.log.warn(`Could not record the payment attempt for ${number}: ${res.error.message}`);
+    // A new payment page lives for 32 minutes, so hold the stock at least that long.
+    const until = new Date(Date.now() + 33 * 60_000).toISOString();
+    await this.supabase.admin.from('orders').update({ expires_at: until }).eq('number', number).eq('status', 'pending_payment').lt('expires_at', until);
+  }
+
+  /** Reuses a payment that is still open instead of starting a second one the customer could also pay. */
+  private async resume(order: PayableOrder, choice: PaymentChoice): Promise<PaymentAction | null> {
+    for (const a of await this.attempts(order.number)) {
+      if (a.provider === 'stripe') {
+        const s = await this.stripe.getSession(a.reference);
+        if (!s) return { action: 'error', message: 'We couldn’t check your earlier payment. Please try again in a moment.' };
+        if (s.payment_status === 'paid') return { action: 'error', message: ALREADY_PAID };
+        if (s.status === 'open' && s.url) return { action: 'redirect', provider: 'stripe', url: s.url };
+        continue;
+      }
+      const status = await this.paystack.verify(a.reference);
+      if (status === 'success') return { action: 'error', message: ALREADY_PAID };
+      if (status === 'failed' || status === 'reversed') continue;
+      if (a.method === 'card') {
+        if (choice.method === 'card' && a.url) return { action: 'redirect', provider: 'paystack', url: a.url };
+        continue;
+      }
+      const live = Date.now() - new Date(a.created_at).getTime() < MOMO_PROMPT_MS;
+      if (live && status !== 'abandoned' && choice.method === 'momo') {
+        return this.momoAction(choice.network, { status: status === 'send_otp' ? 'send_otp' : 'pay_offline', reference: a.reference, message: '' });
+      }
+    }
+    return null;
+  }
+
+  /** Closes open card pages before an order is cancelled. False when money has already arrived or may still do so. */
+  async closeOpenPayments(number: string): Promise<boolean> {
+    for (const a of await this.attempts(number)) {
+      if (a.provider === 'stripe') {
+        const s = await this.stripe.getSession(a.reference);
+        if (!s || s.payment_status === 'paid') return false;
+        if (s.status === 'open' && !(await this.stripe.expireSession(a.reference))) return false;
+      } else if ((await this.paystack.verify(a.reference)) === 'success') {
+        return false;
+      }
+    }
+    return true;
   }
 
   private momoAction(network: Extract<PaymentChoice, { method: 'momo' }>['network'], c: { status: string; reference: string; message: string }): PaymentAction {
@@ -72,6 +148,7 @@ export class PaymentsService {
 
   async handleStripeEvent(event: { type?: string; data?: { object?: Record<string, unknown> } }): Promise<WebhookResult> {
     const o = event.data?.object ?? {};
+    if (event.type === 'refund.updated' || event.type === 'refund.failed') return this.handleStripeRefund(event.type, o);
     const paid =
       (event.type === 'checkout.session.completed' && o.payment_status === 'paid') || event.type === 'checkout.session.async_payment_succeeded';
     if (!paid) return { received: true, ignored: event.type ?? 'unknown' };
@@ -106,8 +183,20 @@ export class PaymentsService {
     }
     const result = res.data as { status?: string; duplicate?: boolean; mismatch?: boolean; review?: boolean };
     if (result.mismatch || result.review) this.log.warn(`${provider} payment for ${number} needs review: ${JSON.stringify(result)}`);
-    if (result.status === 'paid' && !result.duplicate && !result.mismatch && !result.review) void this.notifier.confirmed(number);
+    // Awaited: a serverless function can be paused as soon as it has answered. The notifier never throws.
+    if (result.status === 'paid' && !result.duplicate && !result.mismatch && !result.review) await this.notifier.confirmed(number);
     return { received: true, result };
+  }
+
+  private async handleStripeRefund(name: string, o: Record<string, unknown>): Promise<WebhookResult> {
+    const outcome = o.status === 'succeeded' ? 'succeeded' : o.status === 'failed' ? 'failed' : undefined;
+    const ref = typeof o.id === 'string' ? o.id : '';
+    if (!outcome || !ref) return { received: true, ignored: name };
+    const res = await this.supabase.admin.rpc('settle_refund', {
+      p_provider: 'stripe', p_order_number: null, p_refund_ref: ref, p_outcome: outcome, p_detail: name,
+    });
+    if (res.error) throw toHttpError(res.error);
+    return { received: true, result: res.data as Record<string, unknown> };
   }
 
   /**

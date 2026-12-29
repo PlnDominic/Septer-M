@@ -36,7 +36,7 @@ export default function Privacy() {
       <p>Some of these providers handle data outside the UK and Ghana. Where they do, we use providers that protect it to an appropriate standard.</p>
 
       <h2>How long we keep it</h2>
-      <p>Order and payment records are kept for as long as the law requires for tax and accounting (usually six years in the UK). Account details are kept until you ask us to delete your account.</p>
+      <p>Order and payment records are kept for as long as the law requires for tax and accounting (usually six years in the UK). Account details are kept until you delete your account from your account page or ask us to.</p>
 
       <h2>Your rights</h2>
       <p>You can ask to see, correct, export or delete your personal data, object to how we use it, or withdraw consent, by contacting us. If you’re unhappy with our response you can complain to the Information Commissioner’s Office (UK) or the Data Protection Commission (Ghana).</p>

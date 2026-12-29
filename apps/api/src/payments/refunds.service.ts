@@ -56,11 +56,18 @@ export class RefundsService {
       try {
         outcome = await this.callProvider(begun, number);
       } catch (e) {
-        const reason = e instanceof RefundError ? e.message : 'The payment provider could not be reached.';
-        if (!(e instanceof RefundError)) this.log.error(`Refund for ${number} failed before the provider answered: ${(e as Error).message}`);
+        const who = begun.provider === 'stripe' ? 'Stripe' : 'Paystack';
+        // No answer, or a server error, does not mean no refund: keep the claim so the money can't be sent twice.
+        if (!(e instanceof RefundError) || (e.status ?? 0) >= 500) {
+          this.log.error(`Refund for ${number} has an unknown outcome: ${(e as Error).message}`);
+          throw new BadGatewayException({
+            code: 'REFUND_UNCONFIRMED',
+            message: `${who} didn’t confirm the refund. Check your ${who} dashboard. If the money went back, wait 2 minutes and tick “already refunded”. If it didn’t, try again in 10 minutes.`,
+          });
+        }
+        const reason = e.message;
         // Nothing was refunded, so release the claim and let the admin try again.
         await this.supabase.admin.rpc('fail_refund', { p_refund_id: begun.refundId, p_reason: reason });
-        const who = begun.provider === 'stripe' ? 'Stripe' : 'Paystack';
         throw new BadGatewayException({ code: 'REFUND_FAILED', message: `${who} didn’t refund this order: ${reason} Nothing has changed, so you can try again.` });
       }
     }
@@ -75,7 +82,7 @@ export class RefundsService {
       });
     }
     const result = done.data as { duplicate?: boolean };
-    if (!result.duplicate) void this.notifier.refunded(number);
+    if (!result.duplicate) await this.notifier.refunded(number);
     return { number, status: 'refunded', provider: begun.provider, refundStatus: outcome.status };
   }
 

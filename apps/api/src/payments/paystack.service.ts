@@ -59,7 +59,7 @@ export class PaystackService {
       reference,
       callback_url: `${webUrl}/checkout/confirmation?${q}`,
       channels: ['card'],
-      metadata: { order_number: order.number },
+      metadata: { order_number: order.number, cancel_action: `${webUrl}/checkout?${new URLSearchParams({ payment: 'cancelled', order: order.number, token: order.token })}` },
     });
     return { url: data.authorization_url, reference };
   }
@@ -81,6 +81,19 @@ export class PaystackService {
   async submitOtp(reference: string, otp: string): Promise<ChargeOutcome> {
     const data = await this.call<{ status: string; display_text?: string; reference?: string }>('/charge/submit_otp', { otp, reference });
     return { status: data.status, reference: data.reference ?? reference, message: data.display_text ?? '' };
+  }
+
+  /** Where an earlier attempt stands (success, failed, abandoned, pending ...), or null when Paystack could not be asked. */
+  async verify(reference: string): Promise<string | null> {
+    const key = getEnv().PAYSTACK_SECRET_KEY;
+    if (!key) return null;
+    try {
+      const res = await this.http.fetch(`${API}/transaction/verify/${encodeURIComponent(reference)}`, { headers: { Authorization: `Bearer ${key}` } });
+      const json = (await res.json().catch(() => ({}))) as { data?: { status?: string } };
+      return res.ok ? (json.data?.status ?? null) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Refunds the whole payment. Paystack processes refunds in the background, so an accepted one is `pending`. */

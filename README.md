@@ -7,7 +7,7 @@ Skincare e-commerce for the UK (GBP) and Ghana (GHS).
 | API | NestJS 11 (`apps/api`), to be served from the same Vercel project |
 | Storefront + admin | Next.js (`apps/web`) |
 | Backend services | Supabase (Postgres, Auth, Storage) |
-| Payments (planned) | Stripe (UK), Paystack (Ghana, incl. mobile money) |
+| Payments | Stripe (UK), Paystack (Ghana, incl. mobile money) |
 
 ## Layout
 
@@ -116,7 +116,7 @@ The order is only marked Paid by a verified webhook, never by the browser coming
 
 **Promo codes and reviews.** Create and switch off codes in **Admin > Promo codes**; approve reviews in **Admin > Reviews**. The discount is calculated and re-checked inside the same database transaction that reserves stock, so it cannot be edited in the browser or used twice.
 
-**Updating an existing database.** If you ran an older `setup.sql`, apply the newer files in `supabase/migrations/` (the latest is `20261226100000_refund_webhooks.sql`) in the SQL Editor instead of starting over.
+**Updating an existing database.** If you ran an older `setup.sql`, apply the newer files in `supabase/migrations/` (the latest is `20261229100000_hardening.sql`) in the SQL Editor instead of starting over.
 
 ## Before launch
 

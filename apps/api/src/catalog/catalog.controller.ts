@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ZodPipe } from '../common/zod.pipe';
 import { CatalogService } from './catalog.service';
@@ -14,6 +14,7 @@ export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get()
+  @Header('Cache-Control', 'public, s-maxage=15, stale-while-revalidate=30')
   list(@Query(new ZodPipe(listQuery)) query: z.output<typeof listQuery>) {
     return this.catalog.list(query);
   }
