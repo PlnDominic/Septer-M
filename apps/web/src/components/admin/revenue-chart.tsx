@@ -1,11 +1,10 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import type { Currency } from '@septer-m/shared';
 import { formatMoney } from '@/lib/money';
 import { niceScale, type DayPoint } from '@/lib/admin/stats';
 
-const W = 720;
 const H = 260;
 const M = { top: 12, right: 8, bottom: 28, left: 56 };
 const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -15,12 +14,20 @@ export function RevenueChart({ points, currency }: { points: DayPoint[]; currenc
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const id = useId();
+  const [W, setW] = useState(720);
+  // Follow the card's width, so the axis text stays the same size on every screen.
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => entry.contentRect.width > 0 && setW(Math.round(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const { ceil, ticks } = niceScale(Math.max(...points.map((p) => p.revenue)));
   const iw = W - M.left - M.right;
   const ih = H - M.top - M.bottom;
   const slot = iw / points.length;
-  const bar = Math.max(2, slot - 2); // 2px surface gap between bars
+  const bar = Math.max(2, slot - 3); // gap between bars
   const y = (v: number) => M.top + ih - (v / ceil) * ih;
   const money = (n: number) => formatMoney(n, currency);
   const compact = (n: number) => (n === 0 ? '0' : new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(n / 100));
@@ -28,7 +35,7 @@ export function RevenueChart({ points, currency }: { points: DayPoint[]; currenc
   const total = points.reduce((n, p) => n + p.revenue, 0);
 
   return (
-    <div>
+    <div ref={measure}>
       <div className="mb-2 flex items-center justify-between gap-3 px-5 pt-4">
         <p className="text-sm text-muted" aria-live="polite">
           {active ? (
@@ -80,15 +87,14 @@ export function RevenueChart({ points, currency }: { points: DayPoint[]; currenc
                 )}
                 {/* full-height hit target, wider than the mark */}
                 <rect x={M.left + i * slot} y={M.top} width={slot} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onTouchStart={() => setHover(i)} />
-                {(i % Math.ceil(points.length / 6) === 0 || i === points.length - 1) && (
-                  <text x={x + bar / 2} y={H - 8} textAnchor="middle" fontSize={11} fill="#555555">{day(p.date)}</text>
+                {((points.length - 1 - i) % Math.ceil(points.length / Math.max(2, Math.floor(iw / 90))) === 0) && (
+                  <text x={i === points.length - 1 ? x + bar : x + bar / 2} y={H - 8} textAnchor={i === points.length - 1 ? 'end' : 'middle'} fontSize={11} fill="#555555">{day(p.date)}</text>
                 )}
               </g>
             );
           })}
         </svg>
       )}
-      <span id={id} className="sr-only" />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { Currency } from '@septer-m/shared';
 import { formatMoney } from '@/lib/money';
 import { useAdminQuery } from '@/lib/admin/use-admin-query';
-import { Card, PageHeader, fmtDate, inputClass, td, th } from '@/components/admin/ui';
+import { Card, Empty, ErrorBanner, Loading, PageHeader, SearchInput, fmtDate, td, th } from '@/components/admin/ui';
 
 interface Customer {
   email: string;
@@ -27,31 +27,29 @@ export default function CustomersPage() {
   return (
     <>
       <PageHeader title="Customers" subtitle={loading && !data ? 'Loading…' : `${customers.length} customers, built from order history`} />
-      {error && (
-        <p role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <span>Couldn&apos;t load customers: {error}</span>
-          <button type="button" onClick={reload} className="underline">Try again</button>
-        </p>
-      )}
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email" aria-label="Search customers" className={`${inputClass} mb-4 sm:max-w-xs`} />
+      {error && <ErrorBanner onRetry={reload}>Couldn&apos;t load customers: {error}</ErrorBanner>}
+      <div className="mb-4"><SearchInput value={q} onChange={setQ} placeholder="Search name or email" label="Search customers" /></div>
       <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead><tr><th className={th}>Customer</th><th className={th}>Region</th><th className={`${th} text-right`}>Orders</th><th className={`${th} text-right`}>Spent</th><th className={th}>Last order</th></tr></thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.email} className="border-t border-line">
-                  <td className={td}>{c.name}<div className="text-xs text-muted">{c.email}</div></td>
-                  <td className={td}>{c.region === 'UK' ? 'UK' : 'Ghana'}</td>
-                  <td className={`${td} text-right`}>{c.orders}</td>
-                  <td className={`${td} whitespace-nowrap text-right`}>{(Object.entries(c.spent) as [Currency, number][]).filter(([, n]) => n > 0).map(([cur, n]) => formatMoney(n, cur)).join(' · ') || '—'}</td>
-                  <td className={`${td} whitespace-nowrap`}>{fmtDate(c.last)}</td>
-                </tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-muted">No customers match.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+        {rows.length === 0 ? (
+          loading && !data ? <Loading rows={5} /> : <Empty>No customers match.</Empty>
+        ) : (
+          <div className="md:overflow-x-auto">
+            <table role="table" className="stack w-full">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" className={th}>Customer</th><th role="columnheader" className={th}>Region</th><th role="columnheader" className={`${th} text-right`}>Orders</th><th role="columnheader" className={`${th} text-right`}>Spent</th><th role="columnheader" className={th}>Last order</th></tr></thead>
+              <tbody role="rowgroup">
+                {rows.map((c) => (
+                  <tr role="row" key={c.email} className="border-t border-line">
+                    <td role="cell" data-wide="" className={`${td} break-words`}>{c.name}<div className="text-xs text-muted">{c.email}</div></td>
+                    <td role="cell" data-label="Region" className={td}>{c.region === 'UK' ? 'UK' : 'Ghana'}</td>
+                    <td role="cell" data-end="" data-label="Orders" className={`${td} text-right tabular-nums`}>{c.orders}</td>
+                    <td role="cell" data-label="Spent" className={`${td} text-right tabular-nums md:whitespace-nowrap`}>{(Object.entries(c.spent) as [Currency, number][]).filter(([, n]) => n > 0).map(([cur, n]) => formatMoney(n, cur)).join(' · ') || '—'}</td>
+                    <td role="cell" data-end="" data-label="Last order" className={`${td} whitespace-nowrap`}>{fmtDate(c.last)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   );

@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useAdmin } from '@/lib/admin/store';
-import { PageHeader } from '@/components/admin/ui';
+import { BackLink, PageHeader } from '@/components/admin/ui';
 import { ProductForm } from '@/components/admin/product-form';
 
 export default function EditProduct() {
@@ -13,7 +12,7 @@ export default function EditProduct() {
 
   return (
     <>
-      <Link href="/admin/products" className="mb-3 inline-block text-sm text-muted hover:text-ink">← Products</Link>
+      <BackLink href="/admin/products">Products</BackLink>
       {product ? (
         <>
           <PageHeader title={product.name} />

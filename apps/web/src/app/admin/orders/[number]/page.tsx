@@ -8,7 +8,7 @@ import { formatMoney } from '@/lib/money';
 import { useAdmin } from '@/lib/admin/store';
 import { useAdminQuery } from '@/lib/admin/use-admin-query';
 import { STATUS_META, customerName, type AdminOrder, type OrderStatus } from '@/lib/admin/types';
-import { Card, PageHeader, StatusBadge, btnGhost, btnPrimary, fmtDateTime, inputClass } from '@/components/admin/ui';
+import { BackLink, Card, PageHeader, StatusBadge, btnGhost, btnPrimary, fmtDateTime, inputClass } from '@/components/admin/ui';
 
 /** The single most likely next step for each status. */
 const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; note?: string }>> = {
@@ -19,6 +19,26 @@ const NEXT: Partial<Record<OrderStatus, { to: OrderStatus; label: string; note?:
 };
 const CAN_CANCEL: OrderStatus[] = ['pending_payment', 'paid', 'processing'];
 const CAN_REFUND: OrderStatus[] = ['paid', 'processing', 'shipped', 'delivered'];
+
+const STEPS: OrderStatus[] = ['pending_payment', 'paid', 'processing', 'shipped', 'delivered'];
+
+/** How far along the order is. Display only; cancelled and refunded orders have no steps left. */
+function Progress({ status }: { status: OrderStatus }) {
+  const at = STEPS.indexOf(status);
+  if (at < 0) return null;
+  return (
+    <ol aria-label="Order progress" className="mb-6 grid grid-cols-5 gap-1.5">
+      {STEPS.map((s, i) => (
+        <li key={s} aria-current={i === at ? 'step' : undefined}>
+          <span className={`block h-1 rounded-full ${i <= at ? 'bg-ink' : 'bg-line'}`} aria-hidden />
+          <span className={`mt-1.5 block text-xs ${i === at ? 'font-semibold' : 'text-muted max-sm:sr-only'} ${i === at && i > 2 ? 'max-sm:text-right' : ''}`}>
+            <span className={i === at ? 'max-sm:whitespace-nowrap' : ''}>{STATUS_META[s].label}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function Address({ order }: { order: AdminOrder }) {
   const a = order.address;
@@ -82,15 +102,40 @@ export default function OrderDetail() {
 
   return (
     <>
-      <Link href="/admin/orders" className="mb-3 inline-block text-sm text-muted hover:text-ink">← Orders</Link>
+      <BackLink href="/admin/orders">Orders</BackLink>
       <PageHeader
         title={`Order ${order.number}`}
         subtitle={`Placed ${fmtDateTime(order.createdAt)} · ${order.region === 'UK' ? 'United Kingdom' : 'Ghana'}`}
         action={<StatusBadge status={order.status} />}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
+      <Progress status={order.status} />
+
+      {/* Fulfilment comes first in the page so the next action is at the top on a phone. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+        <Card title="Fulfilment" className="self-start lg:col-start-2 lg:row-start-1">
+            <div className="space-y-3 p-5">
+              {next || CAN_CANCEL.includes(order.status) ? (
+                <>
+                  <label className="block text-xs text-muted" htmlFor="note">
+                    Note {order.status === 'processing' && '(e.g. tracking number)'}
+                  </label>
+                  <input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" className={inputClass} />
+                  {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+                  {next && <button type="button" disabled={busy} className={`${btnPrimary} w-full`} onClick={() => apply(next.to, next.note)}>{next.label}</button>}
+                  <div className="flex gap-2">
+                    {CAN_CANCEL.includes(order.status) && (
+                      <button type="button" disabled={busy} className={`${btnGhost} flex-1`} onClick={() => confirm('Cancel this order?') && apply('cancelled')}>Cancel</button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted">No further actions for this order.</p>
+              )}
+            </div>
+        </Card>
+
+        <div className="space-y-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <Card title="Items">
             <ul className="divide-y divide-line">
               {order.lines.map((l) => (
@@ -124,29 +169,7 @@ export default function OrderDetail() {
           </Card>
         </div>
 
-        <div className="space-y-6">
-          <Card title="Fulfilment">
-            <div className="space-y-3 p-5">
-              {next || CAN_CANCEL.includes(order.status) ? (
-                <>
-                  <label className="block text-xs text-muted" htmlFor="note">
-                    Note {order.status === 'processing' && '(e.g. tracking number)'}
-                  </label>
-                  <input id="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" className={inputClass} />
-                  {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
-                  {next && <button type="button" disabled={busy} className={`${btnPrimary} w-full`} onClick={() => apply(next.to, next.note)}>{next.label}</button>}
-                  <div className="flex gap-2">
-                    {CAN_CANCEL.includes(order.status) && (
-                      <button type="button" disabled={busy} className={`${btnGhost} flex-1`} onClick={() => confirm('Cancel this order?') && apply('cancelled')}>Cancel</button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <p className="text-sm text-muted">No further actions for this order.</p>
-              )}
-            </div>
-          </Card>
-
+        <div className="space-y-6 lg:col-start-2 lg:row-start-2">
           {(CAN_REFUND.includes(order.status) || (order.status === 'cancelled' && order.payments?.some((x) => x.status === 'succeeded'))) && (
             <Card title="Refund">
               <div className="space-y-3 p-5 text-sm">

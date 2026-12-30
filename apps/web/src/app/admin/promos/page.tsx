@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { orderErrorMessage } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { useAdminApi } from '@/lib/admin/use-admin-api';
-import { btnGhost, btnPrimary, Card, fmtDate, inputClass, PageHeader, td, th } from '@/components/admin/ui';
+import { btnGhost, btnPrimary, Card, Empty, ErrorBanner, fmtDate, inputClass, Loading, PageHeader, td, th } from '@/components/admin/ui';
 
 interface Promo {
   id: string; code: string; description: string; kind: 'percent' | 'fixed'; percent: number | null; amountGbp: number | null; amountGhs: number | null;
@@ -72,29 +72,29 @@ export default function PromosPage() {
   return (
     <>
       <PageHeader title="Promo codes" subtitle="Customers enter these at checkout. The server works out the discount, so it can’t be edited in the browser." />
-      {error && <p role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
+      <div className="grid gap-6 items-start xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card title="Codes">
           {promos === null ? (
-            <p className="p-5 text-sm text-muted">Loading…</p>
+            <Loading rows={3} />
           ) : promos.length === 0 ? (
-            <p className="p-5 text-sm text-muted">No promo codes yet. The welcome code for new subscribers is created automatically.</p>
+            <Empty>No promo codes yet. The welcome code for new subscribers is created automatically.</Empty>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead><tr><th className={th}>Code</th><th className={th}>Offer</th><th className={th}>Used</th><th className={th}>Rules</th><th className={th}>Status</th></tr></thead>
-                <tbody>
+            <div className="md:overflow-x-auto">
+              <table role="table" className="stack w-full">
+                <thead role="rowgroup"><tr role="row">{['Code', 'Offer', 'Used', 'Rules', 'Status'].map((h) => <th role="columnheader" key={h} className={th}>{h}</th>)}</tr></thead>
+                <tbody role="rowgroup">
                   {promos.map((p) => (
-                    <tr key={p.id} className="border-t border-line">
-                      <td className={`${td} font-mono font-medium`}>{p.code}</td>
-                      <td className={td}>{describe(p)}{p.description && <div className="text-xs text-muted">{p.description}</div>}</td>
-                      <td className={td}>{p.uses}{p.maxUses ? ` / ${p.maxUses}` : ''}</td>
-                      <td className={`${td} text-xs text-muted`}>
+                    <tr role="row" key={p.id} className="border-t border-line">
+                      <td role="cell" className={`${td} font-mono font-medium`}>{p.code}</td>
+                      <td role="cell" data-end="" className={td}>{describe(p)}{p.description && <div className="mb-1 block text-xs text-muted">{p.description}</div>}</td>
+                      <td role="cell" data-wide="" data-label="Used" className={`${td} tabular-nums`}>{p.uses}{p.maxUses ? ` / ${p.maxUses}` : ''}</td>
+                      <td role="cell" data-wide="" className={`${td} text-xs text-muted`}>
                         {[p.firstOrderOnly && 'First order only', p.onePerEmail && 'One per email', p.restrictedEmail && 'One customer', p.minSubtotalGbp ? `Min ${formatMoney(p.minSubtotalGbp, 'GBP')}` : null, p.minSubtotalGhs ? `Min ${formatMoney(p.minSubtotalGhs, 'GHS')}` : null, p.endsAt && `Ends ${fmtDate(p.endsAt)}`].filter(Boolean).join(' · ') || 'None'}
                       </td>
-                      <td className={td}>
-                        <button type="button" onClick={() => void toggle(p)} aria-label={`${p.active ? 'Switch off' : 'Switch on'} ${p.code}`} className={`${btnGhost} h-8 px-3 text-xs`}>
+                      <td role="cell" data-wide="" className={td}>
+                        <button type="button" onClick={() => void toggle(p)} aria-label={`${p.active ? 'Switch off' : 'Switch on'} ${p.code}`} className={`${btnGhost} h-9 whitespace-nowrap px-3 text-xs`}>
                           {p.active ? 'Active · switch off' : 'Off · switch on'}
                         </button>
                       </td>
@@ -108,28 +108,28 @@ export default function PromosPage() {
 
         <Card title="New code">
           <form onSubmit={create} className="space-y-3 p-5 text-sm">
-            <div><label htmlFor="pc-code" className="text-xs text-muted">Code</label><input id="pc-code" className={`${inputClass} uppercase`} value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="SPRING15" required /></div>
-            <div><label htmlFor="pc-desc" className="text-xs text-muted">Note (optional)</label><input id="pc-desc" className={inputClass} value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
+            <div><label htmlFor="pc-code" className="mb-1 block text-xs text-muted">Code</label><input id="pc-code" className={`${inputClass} uppercase`} value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="SPRING15" required /></div>
+            <div><label htmlFor="pc-desc" className="mb-1 block text-xs text-muted">Note (optional)</label><input id="pc-desc" className={inputClass} value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
             <div>
-              <label htmlFor="pc-kind" className="text-xs text-muted">Type</label>
+              <label htmlFor="pc-kind" className="mb-1 block text-xs text-muted">Type</label>
               <select id="pc-kind" className={inputClass} value={form.kind} onChange={(e) => set('kind', e.target.value)}>
                 <option value="percent">Percentage off</option>
                 <option value="fixed">Fixed amount off</option>
               </select>
             </div>
             {form.kind === 'percent' ? (
-              <div><label htmlFor="pc-pct" className="text-xs text-muted">Percent off (1–100)</label><input id="pc-pct" type="number" min="1" max="100" className={inputClass} value={form.percent} onChange={(e) => set('percent', e.target.value)} /></div>
+              <div><label htmlFor="pc-pct" className="mb-1 block text-xs text-muted">Percent off (1–100)</label><input id="pc-pct" type="number" min="1" max="100" className={inputClass} value={form.percent} onChange={(e) => set('percent', e.target.value)} /></div>
             ) : (
               <div className="grid grid-cols-2 gap-3">
-                <div><label htmlFor="pc-gbp" className="text-xs text-muted">£ off</label><input id="pc-gbp" type="number" step="0.01" min="0" className={inputClass} value={form.gbp} onChange={(e) => set('gbp', e.target.value)} /></div>
-                <div><label htmlFor="pc-ghs" className="text-xs text-muted">GH₵ off</label><input id="pc-ghs" type="number" step="0.01" min="0" className={inputClass} value={form.ghs} onChange={(e) => set('ghs', e.target.value)} /></div>
+                <div><label htmlFor="pc-gbp" className="mb-1 block text-xs text-muted">£ off</label><input id="pc-gbp" type="number" step="0.01" min="0" className={inputClass} value={form.gbp} onChange={(e) => set('gbp', e.target.value)} /></div>
+                <div><label htmlFor="pc-ghs" className="mb-1 block text-xs text-muted">GH₵ off</label><input id="pc-ghs" type="number" step="0.01" min="0" className={inputClass} value={form.ghs} onChange={(e) => set('ghs', e.target.value)} /></div>
               </div>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <div><label htmlFor="pc-min-gbp" className="text-xs text-muted">Min spend £</label><input id="pc-min-gbp" type="number" step="0.01" min="0" className={inputClass} value={form.minGbp} onChange={(e) => set('minGbp', e.target.value)} /></div>
-              <div><label htmlFor="pc-min-ghs" className="text-xs text-muted">Min spend GH₵</label><input id="pc-min-ghs" type="number" step="0.01" min="0" className={inputClass} value={form.minGhs} onChange={(e) => set('minGhs', e.target.value)} /></div>
-              <div><label htmlFor="pc-max" className="text-xs text-muted">Max uses</label><input id="pc-max" type="number" min="1" className={inputClass} value={form.maxUses} onChange={(e) => set('maxUses', e.target.value)} placeholder="Unlimited" /></div>
-              <div><label htmlFor="pc-ends" className="text-xs text-muted">Last day</label><input id="pc-ends" type="date" className={inputClass} value={form.ends} onChange={(e) => set('ends', e.target.value)} /></div>
+              <div><label htmlFor="pc-min-gbp" className="mb-1 block text-xs text-muted">Min spend £</label><input id="pc-min-gbp" type="number" step="0.01" min="0" className={inputClass} value={form.minGbp} onChange={(e) => set('minGbp', e.target.value)} /></div>
+              <div><label htmlFor="pc-min-ghs" className="mb-1 block text-xs text-muted">Min spend GH₵</label><input id="pc-min-ghs" type="number" step="0.01" min="0" className={inputClass} value={form.minGhs} onChange={(e) => set('minGhs', e.target.value)} /></div>
+              <div><label htmlFor="pc-max" className="mb-1 block text-xs text-muted">Max uses</label><input id="pc-max" type="number" min="1" className={inputClass} value={form.maxUses} onChange={(e) => set('maxUses', e.target.value)} placeholder="Unlimited" /></div>
+              <div><label htmlFor="pc-ends" className="mb-1 block text-xs text-muted">Last day</label><input id="pc-ends" type="date" className={inputClass} value={form.ends} onChange={(e) => set('ends', e.target.value)} /></div>
             </div>
             <label className="flex items-center gap-2"><input type="checkbox" checked={form.first} onChange={(e) => set('first', e.target.checked)} /> First orders only</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={form.onePerEmail} onChange={(e) => set('onePerEmail', e.target.checked)} /> One use per email</label>

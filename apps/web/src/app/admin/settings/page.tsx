@@ -3,7 +3,7 @@ import { formatMoney } from '@/lib/money';
 import { Card, PageHeader } from '@/components/admin/ui';
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-sm first:border-t-0">
+  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm first:border-t-0 sm:px-5">
     <dt>{label}</dt>
     <dd className="text-muted">{children}</dd>
   </div>
@@ -20,7 +20,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" subtitle="Read-only for now. These values live in code and become editable once the backend exists." />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card title="Delivery rates">
           <dl>
             {[...uk.map((o) => ({ o, cur: 'GBP' as const })), ...gh.map((o) => ({ o, cur: 'GHS' as const }))].map(({ o, cur }) => (

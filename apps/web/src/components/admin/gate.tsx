@@ -7,9 +7,10 @@ import { useAuth } from '@/components/auth-provider';
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-mist px-4">
-      <div className="max-w-md rounded-2xl border border-line bg-white p-8 text-center">
-        <h1 className="text-2xl">{title}</h1>
+    <div className="admin flex min-h-screen flex-1 items-center justify-center bg-mist px-4">
+      <div className="w-full max-w-sm rounded-xl border border-line bg-white p-8 text-center">
+        <p className="mb-4 font-display text-sm">Septer<span className="text-brand">•M</span> <span className="font-sans text-xs font-normal text-muted">Admin</span></p>
+        <h1 className="text-xl">{title}</h1>
         <div className="mt-3 space-y-4 text-sm text-muted">{children}</div>
       </div>
     </div>

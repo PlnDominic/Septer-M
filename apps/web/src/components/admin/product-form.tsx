@@ -101,8 +101,8 @@ export function ProductForm({ product }: { product?: AdminProduct }) {
   };
 
   return (
-    <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[1fr_320px]">
-      <div className="space-y-6">
+    <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_auto_1fr]">
+      <div className="space-y-6 lg:row-span-3">
         <Card title="Details">
           <div className="grid gap-4 p-5 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -150,8 +150,8 @@ export function ProductForm({ product }: { product?: AdminProduct }) {
               </select>
             </Field>
             <Field id="f-stock" label="Stock on hand" error={errors.stock}><input id="f-stock" type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} className={inputClass} /></Field>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isNew} onChange={(e) => setIsNew(e.target.checked)} className="accent-[#ff5500]" /> Show as “New”</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bestSeller} onChange={(e) => setBestSeller(e.target.checked)} className="accent-[#ff5500]" /> Best seller</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isNew} onChange={(e) => setIsNew(e.target.checked)} /> Show as “New”</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bestSeller} onChange={(e) => setBestSeller(e.target.checked)} /> Best seller</label>
           </div>
         </Card>
 
@@ -165,25 +165,29 @@ export function ProductForm({ product }: { product?: AdminProduct }) {
           </div>
         </Card>
 
+      </div>
+
+      <div className="sticky bottom-0 -mx-4 space-y-3 self-start border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:-mx-8 sm:px-8 lg:static lg:col-start-2 lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0">
         {saveError && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{saveError}</p>}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex gap-3">
           <button type="submit" disabled={saving} className={`${btnPrimary} flex-1`}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create product'}</button>
           <Link href="/admin/products" className={btnGhost}>Cancel</Link>
         </div>
-        {editing && (
-          <button
-            type="button"
-            className="text-sm text-red-700 underline"
-            onClick={() => {
-              if (confirm(`Delete “${product.name}”? Past orders keep their own copy of the item.`)) {
-                void deleteProduct(product.slug).then((failed) => (failed ? setSaveError(failed) : router.push('/admin/products')));
-              }
-            }}
-          >
-            Delete product
-          </button>
-        )}
       </div>
+
+      {editing && (
+        <button
+          type="button"
+          className="justify-self-start py-2 text-sm text-red-700 underline lg:col-start-2"
+          onClick={() => {
+            if (confirm(`Delete “${product.name}”? Past orders keep their own copy of the item.`)) {
+              void deleteProduct(product.slug).then((failed) => (failed ? setSaveError(failed) : router.push('/admin/products')));
+            }
+          }}
+        >
+          Delete product
+        </button>
+      )}
     </form>
   );
 }

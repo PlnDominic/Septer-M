@@ -29,3 +29,26 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
+
+/* ---- Admin only (everything is scoped to .admin so the shop is untouched) ---- */
+
+/* 16px inputs on phones stop iOS zooming in when a field is tapped. */
+@media (max-width: 639px) {
+  .admin input, .admin select, .admin textarea { font-size: 16px; }
+}
+
+.admin input[type='checkbox'] { width: 1rem; height: 1rem; accent-color: var(--color-ink); }
+
+/* Tables marked .stack turn into one block per row on phones, so no column is hidden off screen.
+   Explicit ARIA roles on the markup keep them tables for screen readers. */
+@media (max-width: 767px) {
+  .admin table.stack, .admin table.stack tbody { display: block; width: 100%; }
+  .admin table.stack thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .admin table.stack tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; row-gap: 0.375rem; padding: 0.875rem 1rem; }
+  .admin table.stack td { display: block; padding: 0; text-align: left; }
+  .admin table.stack td[data-end] { justify-self: end; text-align: right; }
+  .admin table.stack td[data-wide] { grid-column: 1 / -1; }
+  .admin table.stack td[data-label]::before { content: attr(data-label) ': '; color: var(--color-muted); font-size: 0.75rem; }
+}

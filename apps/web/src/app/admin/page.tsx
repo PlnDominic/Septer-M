@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import type { Currency } from '@septer-m/shared';
 import { formatMoney } from '@/lib/money';
@@ -8,7 +9,7 @@ import { useAdmin } from '@/lib/admin/store';
 import { customerName } from '@/lib/admin/types';
 import type { DayPoint } from '@/lib/admin/stats';
 import { useAdminQuery } from '@/lib/admin/use-admin-query';
-import { Card, PageHeader, StatTile, StatusBadge, fmtDate, td, th } from '@/components/admin/ui';
+import { Card, Empty, ErrorBanner, Loading, PageHeader, Segmented, StatStrip, StatTile, StatusBadge, fmtDate, rowClass, td, th, useRowLink } from '@/components/admin/ui';
 import { RevenueChart } from '@/components/admin/revenue-chart';
 
 const DAYS = 30;
@@ -30,7 +31,8 @@ const toPoint = (p: DashboardData['series'][number]): DayPoint => {
 };
 
 export default function Dashboard() {
-  const { orders } = useAdmin();
+  const { orders, products } = useAdmin();
+  const openRow = useRowLink();
   const [currency, setCurrency] = useState<Currency>('GBP');
   const { data, error, loading, reload } = useAdminQuery<DashboardData>(`/dashboard?currency=${currency}&days=${DAYS}`);
 
@@ -43,8 +45,12 @@ export default function Dashboard() {
   const best = data?.topProducts ?? [];
   const dash = loading && !data ? '…' : null;
 
-  const tab = (c: Currency) =>
-    `rounded-full px-4 py-1.5 text-sm ${currency === c ? 'bg-ink text-white' : 'border border-line bg-white hover:border-ink'}`;
+  const imageOf = (slug: string) => products.find((p) => p.slug === slug)?.image;
+  const thumb = (slug: string) => {
+    const src = imageOf(slug);
+    return <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md bg-mist">{src && <Image src={src} alt="" fill sizes="36px" className="object-cover" />}</span>;
+  };
+  const link = 'text-xs font-medium text-muted hover:text-ink';
 
   return (
     <>
@@ -52,43 +58,40 @@ export default function Dashboard() {
         title="Dashboard"
         subtitle={`Last ${DAYS} days. Figures are shown per currency and never added together.`}
         action={
-          <div role="group" aria-label="Currency" className="flex gap-2">
-            <button type="button" aria-pressed={currency === 'GBP'} onClick={() => setCurrency('GBP')} className={tab('GBP')}>UK · £</button>
-            <button type="button" aria-pressed={currency === 'GHS'} onClick={() => setCurrency('GHS')} className={tab('GHS')}>Ghana · GH₵</button>
-          </div>
+          <Segmented label="Currency" value={currency} onChange={setCurrency} options={[{ id: 'GBP', label: 'UK · £' }, { id: 'GHS', label: 'Ghana · GH₵' }]} />
         }
       />
 
-      {error && (
-        <p role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <span>Couldn&apos;t load the dashboard figures: {error}</span>
-          <button type="button" onClick={reload} className="underline">Try again</button>
-        </p>
-      )}
+      {error && <ErrorBanner onRetry={reload}>Couldn&apos;t load the dashboard figures: {error}</ErrorBanner>}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatStrip>
         <StatTile label="Revenue" value={dash ?? money(revenue)} hint="Paid, processing, shipped and delivered" />
         <StatTile label="Orders" value={dash ?? String(count)} hint="Paid in the period" />
         <StatTile label="Average order" value={dash ?? money(aov)} />
-        <StatTile label="To fulfil" value={dash ?? String(data?.toFulfil ?? 0)} hint={`${data?.awaitingPayment ?? 0} awaiting payment`} />
-      </div>
+        <StatTile label="To fulfil" value={dash ?? String(data?.toFulfil ?? 0)} hint={`${data?.awaitingPayment ?? 0} awaiting payment`} href="/admin/orders" />
+      </StatStrip>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card title={`Daily revenue (${currency})`}>
-          {points.length > 0 ? <RevenueChart points={points} currency={currency} /> : <p className="p-5 text-sm text-muted">{loading ? 'Loading…' : 'No data.'}</p>}
+          {points.length > 0 ? <RevenueChart points={points} currency={currency} /> : loading ? <Loading rows={5} /> : <Empty>No data.</Empty>}
         </Card>
 
-        <Card title="Low stock" action={<Link href="/admin/products" className="text-xs underline">All products</Link>}>
-          {lowStock.length === 0 ? (
-            <p className="p-5 text-sm text-muted">Everything is well stocked.</p>
+        <Card title="Low stock" action={<Link href="/admin/products" className={link}>All products →</Link>}>
+          {loading && !data ? (
+            <Loading rows={3} />
+          ) : lowStock.length === 0 ? (
+            <Empty>Everything is well stocked.</Empty>
           ) : (
             <ul className="divide-y divide-line">
               {lowStock.map((p) => (
-                <li key={p.slug} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-                  <Link href={`/admin/products/${p.slug}`} className="hover:underline">{p.name}</Link>
-                  <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${p.stock === 0 ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>
-                    {p.stock === 0 ? 'Out of stock' : `${p.stock} left`}
-                  </span>
+                <li key={p.slug}>
+                  <Link href={`/admin/products/${p.slug}`} className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-mist/60 sm:px-5">
+                    {thumb(p.slug)}
+                    <span className="min-w-0 flex-1">{p.name}</span>
+                    <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${p.stock === 0 ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>
+                      {p.stock === 0 ? 'Out of stock' : `${p.stock} left`}
+                    </span>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -96,35 +99,43 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_340px]">
-        <Card title="Recent orders" action={<Link href="/admin/orders" className="text-xs underline">View all</Link>}>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead><tr><th className={th}>Order</th><th className={th}>Customer</th><th className={th}>Status</th><th className={`${th} text-right`}>Total</th></tr></thead>
-              <tbody>
-                {orders.slice(0, 6).map((o) => (
-                  <tr key={o.number} className="border-t border-line">
-                    <td className={td}><Link href={`/admin/orders/${o.number}`} className="font-medium hover:underline">{o.number}</Link><div className="text-xs text-muted">{fmtDate(o.createdAt)}</div></td>
-                    <td className={td}>{customerName(o)}<div className="text-xs text-muted">{o.region === 'UK' ? 'UK' : 'Ghana'}</div></td>
-                    <td className={td}><StatusBadge status={o.status} /></td>
-                    <td className={`${td} text-right`}>{formatMoney(o.total, o.currency)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Card title="Recent orders" action={<Link href="/admin/orders" className={link}>View all →</Link>}>
+          {orders.length === 0 ? (
+            <Empty>No orders yet.</Empty>
+          ) : (
+            <div className="md:overflow-x-auto">
+              <table role="table" className="stack w-full">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader" className={th}>Order</th><th role="columnheader" className={th}>Customer</th><th role="columnheader" className={th}>Status</th><th role="columnheader" className={`${th} text-right`}>Total</th></tr></thead>
+                <tbody role="rowgroup">
+                  {orders.slice(0, 6).map((o) => (
+                    <tr role="row" key={o.number} className={rowClass} onClick={openRow(`/admin/orders/${o.number}`)}>
+                      <td role="cell" className={td}><Link href={`/admin/orders/${o.number}`} className="font-medium hover:underline">{o.number}</Link><div className="text-xs text-muted">{fmtDate(o.createdAt)}</div></td>
+                      <td role="cell" data-end="" className={td}>{customerName(o)}<div className="text-xs text-muted">{o.region === 'UK' ? 'UK' : 'Ghana'}</div></td>
+                      <td role="cell" className={td}><StatusBadge status={o.status} /></td>
+                      <td role="cell" data-end="" className={`${td} whitespace-nowrap text-right font-medium tabular-nums`}>{formatMoney(o.total, o.currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
 
         <Card title={`Top products (${currency})`}>
-          {best.length === 0 ? (
-            <p className="p-5 text-sm text-muted">No sales yet.</p>
+          {loading && !data ? (
+            <Loading rows={3} />
+          ) : best.length === 0 ? (
+            <Empty>No sales yet.</Empty>
           ) : (
             <ol className="divide-y divide-line">
-              {best.map((p, i) => (
-                <li key={p.slug} className="flex items-center gap-3 px-5 py-3 text-sm">
-                  <span className="w-4 text-muted">{i + 1}</span>
-                  <span className="flex-1">{p.name}<span className="block text-xs text-muted">{p.units} sold</span></span>
-                  <span>{money(p.revenue)}</span>
+              {best.map((p) => (
+                <li key={p.slug}>
+                  <Link href={`/admin/products/${p.slug}`} className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-mist/60 sm:px-5">
+                    {thumb(p.slug)}
+                    <span className="min-w-0 flex-1">{p.name}<span className="block text-xs text-muted">{p.units} sold</span></span>
+                    <span className="tabular-nums">{money(p.revenue)}</span>
+                  </Link>
                 </li>
               ))}
             </ol>
