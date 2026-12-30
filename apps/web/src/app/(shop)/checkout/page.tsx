@@ -73,7 +73,14 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    setCancelled(new URLSearchParams(window.location.search).get('payment') === 'cancelled');
+    const params = new URLSearchParams(window.location.search);
+    setCancelled(params.get('payment') === 'cancelled');
+    // Backed out of paying: give up that order so its stock and promo code are free for the next try.
+    const order = params.get('order');
+    const token = params.get('token');
+    if (!apiEnabled || !order || !token) return;
+    window.history.replaceState(null, '', '/checkout?payment=cancelled');
+    void api(`/orders/${encodeURIComponent(order)}/cancel`, { body: { token } }).catch(() => undefined);
   }, []);
 
   useEffect(() => {

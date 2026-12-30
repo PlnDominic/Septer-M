@@ -18,6 +18,8 @@ export function toHttpError(error: DbError): HttpException {
   switch (error.message) {
     case 'EMPTY_CART':
       return new UnprocessableEntityException(body('EMPTY_CART', 'Your bag is empty.'));
+    case 'STOCK_CHANGED':
+      return new ConflictException(body('STOCK_CHANGED', `Orders changed the stock to ${detail} while you were editing. Reload the page and save again.`));
     case 'INVALID_QUANTITY':
       return new UnprocessableEntityException(body('INVALID_QUANTITY', 'Choose between 1 and 20 of each product.'));
     case 'PRODUCT_UNAVAILABLE':
@@ -52,6 +54,8 @@ export function toHttpError(error: DbError): HttpException {
     case 'ALREADY_REVIEWED':
       return new ConflictException(body('ALREADY_REVIEWED', 'You have already reviewed this product.'));
   }
+  // e.g. an id in the address that is not a UUID
+  if (error.code === '22P02') return new NotFoundException(body('NOT_FOUND', 'Not found.'));
   if (error.code === '23505') return new ConflictException(body('DUPLICATE', 'That already exists.'));
   if (error.code === '23503') return new ConflictException(body('IN_USE', 'That is still in use.'));
 

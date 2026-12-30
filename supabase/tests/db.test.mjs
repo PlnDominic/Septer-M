@@ -659,13 +659,13 @@ describe('reviews', () => {
     await ship(o.number);
     aliceReview = (await review(ALICE)).rows[0].r;
     assert.equal(aliceReview.status, 'pending');
-    assert.equal((await as('anon', null, () => q('select * from public.reviews'))).length, 0);
+    assert.equal((await as('anon', null, () => q('select id from public.reviews'))).length, 0);
     assert.deepEqual(await product(), { v: 0, n: 0 });
   });
 
   test('approving publishes it and updates the product rating', async () => {
     await db.query(`select public.moderate_review($1, 'approved')`, [aliceReview.id]);
-    assert.equal((await as('anon', null, () => q('select * from public.reviews'))).length, 1);
+    assert.equal((await as('anon', null, () => q('select id from public.reviews'))).length, 1);
     assert.deepEqual(await product(), { v: 5, n: 1 });
   });
 
@@ -895,5 +895,47 @@ describe('refunds', () => {
     await as('anon', null, () => assert.rejects(q('select * from public.refunds'), /permission denied/));
     assert.equal((await as('authenticated', ALICE, () => q('select * from public.refunds'))).length, 0);
     assert.ok((await as('authenticated', ADMIN, () => q('select * from public.refunds'))).length > 0);
+  });
+});
+
+describe('hardening', () => {
+  const pay = (r, ref) => db.query(`select public.mark_order_paid($1, 'stripe', $2, $3, 'GBP', '{}'::jsonb)`, [r.number, ref, r.total]);
+  const begin = async (number) => (await one('select public.begin_refund($1, false, true, null, null) as r', [number])).r;
+  const complete = async (id) => (await one(`select public.complete_refund($1, 're_h', 'succeeded', null) as r`, [id])).r;
+  const order = async () => (await placeOrder({ items: SUNSCREEN, subtotal: 1600, email: freshEmail() })).rows[0].r;
+
+  test('a double payment is refunded one payment at a time, leaving the order standing', async () => {
+    const r = await order();
+    await pay(r, `a_${r.number}`);
+    await pay(r, `b_${r.number}`);
+    const first = await complete((await begin(r.number)).refundId);
+    assert.equal(first.duplicatePayment, true);
+    assert.equal((await one('select status from public.orders where number = $1', [r.number])).status, 'paid');
+    await complete((await begin(r.number)).refundId);
+    assert.equal((await one('select status from public.orders where number = $1', [r.number])).status, 'refunded');
+  });
+
+  test('money that arrived after cancellation can be refunded, without restocking twice', async () => {
+    const before = await stock('daily-sunscreen-spf-50');
+    const r = await order();
+    await db.query(`select public.set_order_status($1, 'cancelled', null, null)`, [r.number]);
+    await pay(r, `late_${r.number}`);
+    await complete((await begin(r.number)).refundId);
+    assert.equal((await one('select status from public.orders where number = $1', [r.number])).status, 'refunded');
+    assert.equal(await stock('daily-sunscreen-spf-50'), before);
+  });
+
+  test('a product save is refused when stock moved after the form was opened', async () => {
+    const product = { slug: 'daily-sunscreen-spf-50', name: 'x', category: 'sunscreen', sizeMl: 50, price: { GBP: 1600, GHS: 21000 }, status: 'active', stock: 5, expectedStock: -1 };
+    await rejects(db.query('select public.admin_upsert_product($1::jsonb, $2)', [JSON.stringify(product), product.slug]), 'STOCK_CHANGED');
+  });
+
+  test('the public key cannot read exact stock or order notes', async () => {
+    await as('anon', null, () => assert.rejects(q('select stock from public.products'), /permission denied/));
+    await as('authenticated', ALICE, () => assert.rejects(q('select note from public.order_events'), /permission denied/));
+  });
+
+  test('the hardening migration can be run again', async () => {
+    await db.exec(sql('migrations/20261229100000_hardening.sql'));
   });
 });

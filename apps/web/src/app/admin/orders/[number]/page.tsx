@@ -147,7 +147,7 @@ export default function OrderDetail() {
             </div>
           </Card>
 
-          {CAN_REFUND.includes(order.status) && (
+          {(CAN_REFUND.includes(order.status) || (order.status === 'cancelled' && order.payments?.some((x) => x.status === 'succeeded'))) && (
             <Card title="Refund">
               <div className="space-y-3 p-5 text-sm">
                 <p className="text-muted">

@@ -5,7 +5,7 @@ import { toHttpError, unwrap } from '../common/db-errors';
 import { PaymentsService } from '../payments/payments.service';
 import type { PayableOrder, PaymentAction, PaymentChoice } from '../payments/payments.types';
 import { SupabaseService } from '../supabase/supabase.service';
-import { ORDER_SELECT, toOrderDto, type OrderRow } from './order.mapper';
+import { ORDER_SELECT, toPublicOrderDto, type OrderRow } from './order.mapper';
 import { priceItems, priceOrder, PricingError, type PricedProductRow } from './pricing';
 
 const PAYMENT_WINDOW_MINUTES = 30;
@@ -90,7 +90,12 @@ export class OrdersService {
 
     let discount = 0;
     if (promoCode) {
-      const { promo } = await this.quote({ items, region: checkout.region, email: checkout.email, promoCode });
+      const check = () => this.quote({ items, region: checkout.region, email: checkout.email, promoCode });
+      let { promo } = await check();
+      // An expired, unpaid order may still be holding the code.
+      if (!promo?.valid && ['USED_UP', 'ALREADY_USED', 'FIRST_ORDER_ONLY'].includes(promo?.reason ?? '') && (await this.releaseExpired())) {
+        ({ promo } = await check());
+      }
       if (!promo?.valid) {
         throw new UnprocessableEntityException({
           code: 'PROMO_INVALID', reason: promo?.reason, min: promo?.min, message: PROMO_MESSAGES[promo?.reason ?? 'NOT_FOUND'],
@@ -99,7 +104,7 @@ export class OrdersService {
       discount = promo.discount;
     }
 
-    const res = await this.supabase.admin.rpc('create_order', {
+    const place = () => this.supabase.admin.rpc('create_order', {
       p_user_id: user?.id ?? null,
       p_email: checkout.email,
       p_region: checkout.region,
@@ -115,6 +120,9 @@ export class OrdersService {
       p_discount_code: promoCode ?? null,
       p_expected_discount: discount,
     });
+    let res = await place();
+    // Expired orders may still be holding the last units: free them and try once more.
+    if (res.error?.message === 'OUT_OF_STOCK' && (await this.releaseExpired())) res = await place();
     if (res.error) {
       if (res.error.message === 'DISCOUNT_INVALID') {
         const reason = (res.error.details ?? 'NOT_FOUND') as PromoReason;
@@ -140,6 +148,20 @@ export class OrdersService {
       expiresAt: order.expires_at,
       payment,
     };
+  }
+
+  private async releaseExpired(): Promise<boolean> {
+    const res = await this.supabase.admin.rpc('release_expired_orders');
+    return !res.error && Number(res.data) > 0;
+  }
+
+  /** The shopper came back from the payment page without paying: free their stock and promo code. */
+  async cancel(number: string, token: string): Promise<{ cancelled: boolean }> {
+    const row = await this.byToken(number, token);
+    if (row.status !== 'pending_payment' || !(await this.payments.closeOpenPayments(number))) return { cancelled: false };
+    const res = await this.supabase.admin.rpc('set_order_status', { p_order_number: number, p_status: 'cancelled', p_note: 'Cancelled at checkout', p_actor: null });
+    if (res.error) throw toHttpError(res.error);
+    return { cancelled: true };
   }
 
   private choice(p: PlaceOrderData['checkout']['payment']): PaymentChoice {
@@ -178,7 +200,7 @@ export class OrdersService {
 
   /** Guest lookup. A wrong number or token gives the same 404 so order numbers cannot be probed. */
   async getForGuest(number: string, token: string) {
-    return toOrderDto(await this.byToken(number, token));
+    return toPublicOrderDto(await this.byToken(number, token));
   }
 
   /** "Where is my order?": number plus the email it was placed with. */
@@ -187,13 +209,20 @@ export class OrdersService {
       await this.supabase.admin.from('orders').select(ORDER_SELECT).eq('number', number).eq('email', email.toLowerCase()).maybeSingle(),
     );
     if (!row) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'We couldn’t find an order with that number and email.' });
-    return toOrderDto(row);
+    // Order numbers run in sequence, so number + email is weak proof: leave out the address and phone.
+    const dto = toPublicOrderDto(row);
+    return { ...dto, address: {}, payment: { method: dto.payment.method } };
+  }
+
+  async deleteAccount(userId: string): Promise<void> {
+    const { error } = await this.supabase.admin.auth.admin.deleteUser(userId);
+    if (error) throw toHttpError(error);
   }
 
   async listForUser(userId: string) {
     const rows = unwrap<OrderRow[]>(
       await this.supabase.admin.from('orders').select(ORDER_SELECT).eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
     );
-    return rows.map(toOrderDto);
+    return rows.map(toPublicOrderDto);
   }
 }

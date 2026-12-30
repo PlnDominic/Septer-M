@@ -26,16 +26,18 @@ export class StripeService {
     form.set('line_items[0][price_data][unit_amount]', String(order.total));
     form.set('line_items[0][price_data][product_data][name]', `Septer-M order ${order.number}`);
     form.set('success_url', `${webUrl}/checkout/confirmation?${q}`);
-    form.set('cancel_url', `${webUrl}/checkout?payment=cancelled`);
+    form.set('cancel_url', `${webUrl}/checkout?${new URLSearchParams({ payment: 'cancelled', order: order.number, token: order.token })}`);
     // Stripe needs at least 30 minutes; our unpaid orders are released after 30, so stay just above.
-    form.set('expires_at', String(Math.floor(Date.now() / 1000) + 31 * 60));
+    // Derived from the same minute as the idempotency key, so a repeat within that minute sends identical parameters.
+    const minute = Math.floor(Date.now() / 60_000);
+    form.set('expires_at', String(minute * 60 + 32 * 60));
 
     const res = await this.http.fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${key}`,
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Idempotency-Key': `${order.number}-${Math.floor(Date.now() / 60_000)}`,
+        'Idempotency-Key': `${order.number}-${minute}`,
       },
       body: form.toString(),
     });
@@ -48,17 +50,48 @@ export class StripeService {
     return { id: json.id, url: json.url };
   }
 
+  /** Where an earlier Checkout Session stands, or null when Stripe could not be asked. */
+  async getSession(sessionId: string): Promise<{ status?: string; payment_status?: string; url?: string } | null> {
+    const key = getEnv().STRIPE_SECRET_KEY;
+    if (!key) return null;
+    try {
+      const res = await this.http.fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, { headers: { Authorization: `Bearer ${key}` } });
+      return res.ok ? ((await res.json()) as { status?: string; payment_status?: string; url?: string }) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Closes an open Checkout Session so it can no longer be paid. */
+  async expireSession(sessionId: string): Promise<boolean> {
+    const key = getEnv().STRIPE_SECRET_KEY;
+    if (!key) return false;
+    try {
+      const res = await this.http.fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** Refunds the whole payment behind a Checkout Session (we store the session id, Stripe refunds against its payment intent). */
   async refund(sessionId: string, orderNumber: string, refundId: string): Promise<ProviderRefund> {
     const key = getEnv().STRIPE_SECRET_KEY;
     if (!key) throw new RefundError('stripe', 'Stripe is not configured on the server.');
     const auth = { Authorization: `Bearer ${key}` };
 
-    const sessionRes = await this.http.fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, { headers: auth });
+    const sessionRes = await this.http
+      .fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, { headers: auth })
+      .catch(() => {
+        throw new RefundError('stripe', 'Stripe could not be reached.');
+      });
     const session = (await sessionRes.json().catch(() => ({}))) as { payment_intent?: string | null; error?: { message?: string } };
     if (!sessionRes.ok || !session.payment_intent) {
       this.log.error(`Could not find the payment for session ${sessionId} (HTTP ${sessionRes.status})`);
-      throw new RefundError('stripe', session.error?.message ?? 'Stripe could not find the payment for this order.', sessionRes.status);
+      throw new RefundError('stripe', session.error?.message ?? 'Stripe could not find the payment for this order.');
     }
 
     const form = new URLSearchParams({ payment_intent: session.payment_intent, reason: 'requested_by_customer', 'metadata[order_number]': orderNumber });

@@ -90,6 +90,7 @@ export function ProductForm({ product }: { product?: AdminProduct }) {
         bestSeller,
         rating: product?.rating ?? { value: 0, count: 0 },
         stock: parseInt(stock, 10),
+        expectedStock: product?.stock,
         status,
       },
       product?.slug,

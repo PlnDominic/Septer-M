@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { placeOrderSchema, promoValidateSchema, trackOrderSchema, type PlaceOrderData } from '@septer-m/shared';
@@ -24,6 +24,8 @@ export class OrdersController {
   @UseGuards(OptionalAuthGuard)
   async create(@Body(new ZodPipe(placeOrderSchema)) body: PlaceOrderData, @Req() req: FastifyRequest, @CurrentUser() user?: AuthUser) {
     await this.limiter.check('order', clientIp(req), 20, 60_000);
+    // Unpaid orders hold stock, so one address can only open a few at a time.
+    await this.limiter.check('order-email', body.checkout.email.toLowerCase(), 6, 30 * 60_000);
     return this.orders.create(body, user);
   }
 
@@ -38,6 +40,7 @@ export class OrdersController {
   @Post('orders/track')
   async track(@Body(new ZodPipe(trackOrderSchema)) body: z.output<typeof trackOrderSchema>, @Req() req: FastifyRequest) {
     await this.limiter.check('track', clientIp(req), 10, 60_000);
+    await this.limiter.check('track-email', body.email, 10, 10 * 60_000);
     return this.orders.track(body.number, body.email);
   }
 
@@ -51,6 +54,13 @@ export class OrdersController {
   async retryPayment(@Param('number') number: string, @Body(new ZodPipe(tokenBody)) body: z.output<typeof tokenBody>, @Req() req: FastifyRequest) {
     await this.limiter.check('pay', clientIp(req), 20, 60_000);
     return this.orders.startPayment(number, body.token);
+  }
+
+  /** Gives up an unpaid order, e.g. after backing out of the payment page. */
+  @Post('orders/:number/cancel')
+  async cancel(@Param('number') number: string, @Body(new ZodPipe(tokenBody)) body: z.output<typeof tokenBody>, @Req() req: FastifyRequest) {
+    await this.limiter.check('cancel', clientIp(req), 10, 60_000);
+    return this.orders.cancel(number, body.token);
   }
 
   /** Some Mobile Money networks send a one-time code that must be entered to approve the payment. */
@@ -70,5 +80,14 @@ export class OrdersController {
   @SignedIn()
   me(@CurrentUser() user: AuthUser) {
     return user;
+  }
+
+  /** Deletes the signed-in customer's account. Order records stay, unlinked, for tax purposes. */
+  @Delete('me')
+  @SignedIn()
+  async deleteMe(@CurrentUser() user: AuthUser) {
+    if (user.role === 'admin') throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Admin accounts are removed in Supabase.' });
+    await this.orders.deleteAccount(user.id);
+    return { deleted: true };
   }
 }

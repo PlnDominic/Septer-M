@@ -18,22 +18,31 @@ interface ReviewRow {
 export class ReviewsController {
   constructor(private readonly supabase: SupabaseService) {}
 
-  private async productId(slug: string): Promise<string> {
-    const row = unwrap<{ id: string } | null>(await this.supabase.admin.from('products').select('id').eq('slug', slug).eq('status', 'active').maybeSingle());
+  private async product(slug: string) {
+    const row = unwrap<{ id: string; rating_value?: number; rating_count?: number } | null>(
+      await this.supabase.admin.from('products').select('id, rating_value, rating_count').eq('slug', slug).eq('status', 'active').maybeSingle(),
+    );
     if (!row) throw new NotFoundException({ code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' });
-    return row.id;
+    return row;
+  }
+
+  private async productId(slug: string): Promise<string> {
+    return (await this.product(slug)).id;
   }
 
   /** Approved reviews only. Every review comes from a customer whose order shipped, so all are "verified". */
   @Get()
   async list(@Param('slug') slug: string) {
-    const id = await this.productId(slug);
+    const product = await this.product(slug);
+    const id = product.id;
     const rows = unwrap<ReviewRow[]>(
       await this.supabase.admin.from('reviews').select('rating, title, body, display_name, created_at').eq('product_id', id).eq('status', 'approved').order('created_at', { ascending: false }).limit(200),
     );
     const distribution = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: rows.filter((r) => r.rating === stars).length }));
-    const count = rows.length;
-    const average = count ? Math.round((rows.reduce((n, r) => n + r.rating, 0) / count) * 10) / 10 : 0;
+    // Past 200 reviews the rows are only the newest, so take the totals the database keeps.
+    const more = (product.rating_count ?? 0) > rows.length;
+    const count = more ? Number(product.rating_count) : rows.length;
+    const average = more ? Number(product.rating_value) : count ? Math.round((rows.reduce((n, r) => n + r.rating, 0) / count) * 10) / 10 : 0;
     return {
       summary: { average, count, distribution },
       reviews: rows.slice(0, 50).map((r) => ({ rating: r.rating, title: r.title, body: r.body, name: r.display_name, date: r.created_at, verified: true })),
