@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, InternalServerErrorException, Logger, UnauthorizedException } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import type { UserRole } from '@septer-m/shared';
 import { SupabaseService } from '../supabase/supabase.service';
@@ -26,6 +26,7 @@ const bearer = (req: FastifyRequest): string | undefined => {
 export class AuthGuard implements CanActivate {
   /** When false, requests without a token pass as guests (a bad token is still rejected). */
   protected readonly required: boolean = true;
+  private readonly log = new Logger(AuthGuard.name);
 
   constructor(protected readonly supabase: SupabaseService) {}
 
@@ -41,6 +42,11 @@ export class AuthGuard implements CanActivate {
     if (error || !data.user) throw new UnauthorizedException({ code: 'INVALID_TOKEN', message: 'Your session has expired. Sign in again.' });
 
     const profile = await this.supabase.admin.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+    if (profile.error) {
+      // Almost always a wrong SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY. Say so rather than quietly treating an admin as a customer.
+      this.log.error(`Could not read the profiles table: ${profile.error.message}. Check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.`);
+      throw new InternalServerErrorException({ code: 'PROFILE_LOOKUP_FAILED', message: 'The shop could not check your account. Please try again shortly.' });
+    }
     req.user = { id: data.user.id, email: data.user.email, role: (profile.data?.role as UserRole | undefined) ?? 'customer' };
     return true;
   }
